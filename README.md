@@ -109,7 +109,9 @@ execute_interactively()
   or pass them to `@when`. Use `os_release()` for Linux ID and VERSION_ID.
 - On a zero-argument registration function, `@when` checks conditions with an
   empty context each time you call it. A failed check skips the entire body.
-  On a task taking `ctx`, the resolver checks conditions during planning.
+  A zero-argument generator checks conditions when iteration starts and
+  yields nothing if disabled. On a task taking `ctx`, the resolver checks
+  conditions during planning.
 - `Files(root, home)` resolves sources under `root` and destinations under
   `home`. You can also import `directory`, `link`, `hardlink` and `copy_sample`
   from `ppyy.files` for the default working directory and home directory.

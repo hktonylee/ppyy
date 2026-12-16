@@ -13,6 +13,7 @@ from typing import (
     Any,
     Callable,
     Dict,
+    Iterator,
     List,
     Optional,
     Sequence,
@@ -42,7 +43,9 @@ __all__ = [
 Context = Dict[str, object]
 Predicate = Callable[[Context], bool]
 Task = Callable[[Context], None]
-_Function = TypeVar("_Function", bound=Callable[..., None])
+_Function = TypeVar(
+    "_Function", bound=Union[Callable[..., None], Callable[[], Iterator[object]]]
+)
 _Arg = Union[str, bytes, "os.PathLike[str]", "os.PathLike[bytes]"]
 
 
@@ -89,7 +92,7 @@ def when(
     disabled_any: Sequence[Predicate] = (),
     disabled_all: Sequence[Predicate] = (),
 ) -> Callable[[_Function], _Function]:
-    """Guard a zero-argument registration function or filter a task taking ctx."""
+    """Guard a zero-argument helper or filter a task taking ctx."""
 
     def matches(ctx: Context) -> bool:
         return (
@@ -103,6 +106,14 @@ def when(
 
     def register(task: _Function) -> _Function:
         if not inspect.signature(task).parameters:
+            if inspect.isgeneratorfunction(task):
+
+                @wraps(task)
+                def guarded_generator() -> Iterator[object]:
+                    if matches({}):
+                        yield from task()
+
+                return cast(_Function, guarded_generator)
 
             @wraps(task)
             def guarded() -> None:
@@ -111,7 +122,7 @@ def when(
 
             return cast(_Function, guarded)
 
-        _rules.setdefault(task, _Rule()).conditions.append(matches)
+        _rules.setdefault(cast(Task, task), _Rule()).conditions.append(matches)
         return task
 
     return register

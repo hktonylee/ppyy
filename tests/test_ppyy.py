@@ -28,6 +28,26 @@ def test_when_guards_registration_at_call_time(monkeypatch):
     assert [task.__name__ for task in ppyy._rules] == ["brew"]
 
 
+def test_when_guards_zero_argument_generator(monkeypatch):
+    from ppyy.platform import macos
+
+    calls = []
+
+    @when(enabled=macos)
+    def settings():
+        calls.append("read")
+        yield "first"
+        yield "second"
+
+    monkeypatch.setattr("sys.platform", "linux")
+    assert list(settings()) == []
+    assert not calls
+    monkeypatch.setattr("sys.platform", "darwin")
+    assert list(settings()) == ["first", "second"]
+    assert calls == ["read"]
+    assert not ppyy._rules
+
+
 @predicate
 def unix(ctx):
     return ctx["os"] in ("linux", "macos")
