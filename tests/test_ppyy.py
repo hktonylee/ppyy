@@ -246,7 +246,7 @@ def test_private_directory():
         ppyy.decision_path()
 
 
-def test_skip_satisfies_dependency_on_restart():
+def test_completed_dependency_on_restart():
     calls = []
 
     @predicate
@@ -259,7 +259,7 @@ def test_skip_satisfies_dependency_on_restart():
     def second(ctx):
         pytest.fail()
 
-    @ppyy.skip_when(installed)
+    @ppyy.done_when(installed)
     @need_first(first, second, ask=True)
     def install(ctx):
         calls.append("install")
@@ -278,8 +278,8 @@ def test_skip_satisfies_dependency_on_restart():
     assert calls == ["first", "install", "app"]
 
 
-def test_skip_root():
-    @ppyy.skip_when(lambda ctx: True)
+def test_completed_root():
+    @ppyy.done_when(lambda ctx: True)
     def app(ctx):
         pytest.fail()
 
@@ -295,7 +295,7 @@ def test_later_choice_already_satisfied():
     def first(ctx):
         pytest.fail()
 
-    @ppyy.skip_when(lambda ctx: True)
+    @ppyy.done_when(lambda ctx: True)
     def already_done(ctx):
         pytest.fail()
 

@@ -16,12 +16,12 @@ from ._picker import Row, pick
 
 __all__ = [
     "command",
+    "done_when",
     "execute",
     "execute_interactively",
     "need_first",
     "predicate",
     "run",
-    "skip_when",
     "when",
 ]
 
@@ -52,7 +52,7 @@ def command(*args: _Arg) -> Callable[[], "subprocess.CompletedProcess[Any]"]:
 class _Rule:
     conditions: List[Predicate] = field(default_factory=list)
     alternatives: Tuple[Task, ...] = ()
-    skip: List[Predicate] = field(default_factory=list)
+    completion_checks: List[Predicate] = field(default_factory=list)
     ask: bool = False
     section: Optional[str] = None
     individual: bool = False
@@ -88,11 +88,11 @@ def when(
     return register
 
 
-def skip_when(done: Predicate) -> Callable[[Task], Task]:
+def done_when(done: Predicate) -> Callable[[Task], Task]:
     """Treat this task and its prerequisites as satisfied when done is true."""
 
     def register(task: Task) -> Task:
-        _rules.setdefault(task, _Rule()).skip.append(done)
+        _rules.setdefault(task, _Rule()).completion_checks.append(done)
         return task
 
     return register
@@ -134,7 +134,7 @@ def _eligibility(ctx: Context) -> Tuple[Callable[[Task], bool], Set[Task]]:
         if task in visiting:
             raise ValueError(f"Dependency cycle at {task.__name__}")
         rule = _rules.get(task, _Rule())
-        if any(done(ctx) for done in rule.skip):
+        if any(done(ctx) for done in rule.completion_checks):
             satisfied.add(task)
             return True
         visiting.add(task)

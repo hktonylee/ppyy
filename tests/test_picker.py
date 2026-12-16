@@ -4,7 +4,7 @@ from unittest.mock import Mock
 import pytest
 
 import ppyy
-from ppyy import execute_interactively, need_first, skip_when
+from ppyy import done_when, execute_interactively, need_first
 from ppyy._picker import Row, pick
 
 
@@ -59,8 +59,8 @@ def test_tree_edit_quit_resume_and_run(terminal):
     assert not ppyy.decision_path().exists()
 
 
-def test_all_skipped(terminal):
-    @skip_when(lambda ctx: True)
+def test_all_done(terminal):
+    @done_when(lambda ctx: True)
     def done(ctx):
         pytest.fail()
 
@@ -86,7 +86,7 @@ def test_scrolling_and_resize(terminal):
 def test_section_toggle_mixed_resume_and_override(terminal):
     calls = []
 
-    @skip_when(lambda ctx: True)
+    @done_when(lambda ctx: True)
     def skip(ctx):
         pytest.fail()
 

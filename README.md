@@ -13,7 +13,7 @@ import os
 import sys
 from shutil import which
 
-from ppyy import predicate, when, need_first, skip_when, execute_interactively
+from ppyy import predicate, when, need_first, done_when, execute_interactively
 
 
 @predicate
@@ -61,7 +61,7 @@ def install_ipython_done(ctx):
     return which("ipython") is not None
 
 
-@skip_when(install_ipython_done)
+@done_when(install_ipython_done)
 @need_first(install_ipython_uv, install_ipython_pip, ask=True)
 def install_ipython(ctx):
     print("IPython ready")
@@ -97,9 +97,10 @@ Use ↑/↓ to move and ←/→ to cycle choices. The tree updates immediately.
 Press **Enter** to execute or **q** to quit and keep changes. Redirected input
 or output uses numbered prompts instead, where an empty answer cancels.
 
-When `@skip_when(done)` returns true, ppyy treats the task as satisfied and skips
-its entire dependency path. If IPython is already on PATH, this example exits
-without prompting. Skip checks run before eligibility checks.
+With `@done_when(check)`, a true result from `check(ctx)` marks the task as
+complete. Its prerequisites need no further work, and its parent can run.
+Completion checks run before eligibility checks. If IPython is already on
+PATH, this example exits without prompting.
 
 Predicates should have no side effects. All supplied `when` conditions must pass.
 A true `disabled` vetoes the task. A nonempty `enabled_any` needs one match.
