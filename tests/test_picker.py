@@ -1,0 +1,82 @@
+import curses
+from unittest.mock import Mock
+
+import pytest
+
+import ppyy
+from ppyy import execute_interactively, need_first, skip_when
+from ppyy._picker import Row, pick
+
+
+@pytest.fixture
+def terminal(tmp_path, monkeypatch):
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    monkeypatch.setattr(ppyy, "_rules", {})
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    screen = Mock()
+    screen.getmaxyx.return_value = (10, 80)
+    monkeypatch.setattr(curses, "wrapper", lambda fn, *args: fn(screen, *args))
+    return screen
+
+
+def test_tree_edit_quit_resume_and_run(terminal):
+    calls = []
+
+    def pip(ctx):
+        calls.append("pip")
+
+    def brew(ctx):
+        calls.append("brew")
+
+    def shell(ctx):
+        calls.append("shell")
+
+    @need_first(brew, shell, ask=True)
+    def uv(ctx):
+        calls.append("uv")
+
+    @need_first(pip, uv, ask=True)
+    def app(ctx):
+        calls.append("app")
+
+    terminal.getch.side_effect = [
+        curses.KEY_RIGHT,
+        curses.KEY_DOWN,
+        curses.KEY_LEFT,
+        ord("q"),
+    ]
+    execute_interactively()
+    assert not calls
+    assert ppyy.decision_path().exists()
+    terminal.reset_mock()
+    terminal.getch.side_effect = [curses.KEY_RESIZE, curses.KEY_UP, curses.KEY_ENTER]
+    execute_interactively()
+    lines = [call.args[2] for call in terminal.addstr.call_args_list[:3]]
+    assert lines == ["> app   pip  [uv]", "    uv  brew  [shell]", "      shell"]
+    assert calls == ["shell", "uv", "app"]
+    assert not ppyy.decision_path().exists()
+
+
+def test_all_skipped(terminal):
+    @skip_when(lambda ctx: True)
+    def done(ctx):
+        pytest.fail()
+
+    execute_interactively()
+    terminal.getch.assert_not_called()
+
+
+def test_scrolling_and_resize(terminal):
+    rows = [Row("task", ("first", "second")), Row("  first"), Row("another")]
+    terminal.getmaxyx.side_effect = [(3, 16), (3, 16), (3, 16), (1, 10)]
+    terminal.getch.side_effect = [
+        curses.KEY_DOWN,
+        curses.KEY_RIGHT,
+        curses.KEY_DOWN,
+        10,
+    ]
+    assert pick(terminal, lambda: rows, Mock(side_effect=AssertionError))
+    lines = [call.args[2] for call in terminal.addstr.call_args_list]
+    assert lines[0] == "> task  < [firs"
+    assert lines[-1] == "> another"

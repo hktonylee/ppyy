@@ -78,9 +78,24 @@ if __name__ == "__main__":
 2. For each `need_first`, ppyy checks alternatives in order, including their
    prerequisites. The first runnable path wins by default. With `ask=True`,
    choose between runnable alternatives when more than one remains.
-   Press Enter to stop planning without running any tasks.
 3. After all decisions, ppyy runs dependencies before their parents. Shared
    dependencies run once per execution. Exceptions stop execution. No other installer runs as a fallback.
+
+In a terminal, review the full plan before starting. Each task takes one line.
+Indentation shows dependencies. Brackets mark the selected option.
+
+```text
+> install_ipython  [install_ipython_uv]  install_ipython_pip
+    install_ipython_uv
+      install_uv
+        install_uv_macos
+
+Enter Run   q Quit   ↑↓ Move   ←→ Choose
+```
+
+Use ↑/↓ to move and ←/→ to cycle choices. The tree updates immediately.
+Press **Enter** to execute or **q** to quit and keep changes. Redirected input
+or output uses numbered prompts instead, where an empty answer cancels.
 
 When `@skip_when(done)` returns true, ppyy treats the task as satisfied and skips
 its entire dependency path. If IPython is already on PATH, this example exits
@@ -97,8 +112,8 @@ eligible path even for `ask=True` and ignores saved interactive answers.
 
 Each answer is saved atomically in a private directory under the system temp
 directory, keyed by user and script path. Use stable, unique function names.
-Restarting the script automatically reuses still-eligible answers and starts
-the plan from the beginning. Make installers safe to rerun. Context and step
+Restarting restores still-eligible answers. Execution starts from the beginning
+after confirmation in the terminal. Make installers safe to rerun. Context and step
 completion are not saved. Success clears the file. To discard pending answers,
 run `from ppyy._decisions import decision_path` and
 `decision_path().unlink(missing_ok=True)` inside the installer before planning.

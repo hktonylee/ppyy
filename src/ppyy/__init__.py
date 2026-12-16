@@ -1,11 +1,14 @@
 """Pick Paths, Yield Your Way."""
 
+import curses
 import json
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import cache
 
 from ._decisions import decision_path, save
+from ._picker import Row, pick
 
 __all__ = [
     "execute",
@@ -134,11 +137,11 @@ type Choose = Callable[[Task, list[Task]], Task | None]
 def _plan(
     task: Task,
     eligible: Callable[[Task], bool],
-    satisfied: set[Task],
+    satisfied: Callable[[Task], bool],
     choose: Choose | None = None,
 ) -> list[Task] | None:
     chain: list[Task] = []
-    while task not in satisfied:
+    while not satisfied(task):
         chain.append(task)
         rule = _rules.get(task)
         if not rule or not rule.alternatives:
@@ -163,7 +166,7 @@ def execute(task: Task, ctx: Context | None = None) -> None:
     eligible, satisfied = _eligibility(ctx)
     if not eligible(task):
         raise ValueError(f"No eligible path for {task.__name__}")
-    for step in _plan(task, eligible, satisfied) or ():
+    for step in _plan(task, eligible, satisfied.__contains__) or ():
         step(ctx)
 
 
@@ -194,12 +197,60 @@ def execute_interactively(ctx: Context | None = None) -> None:
         return selected
 
     plan: list[Task] = []
-    for root in roots:
-        steps = _plan(root, eligible, satisfied, choose)
-        if steps is None:
+    visible: list[tuple[Task, int]] = []
+
+    def build(selector: Choose) -> bool:
+        plan.clear()
+        planned: set[Task] = set()
+
+        def done(task: Task) -> bool:
+            return task in satisfied or task in planned
+
+        visible.clear()
+        for root in roots:
+            steps = _plan(root, eligible, done, selector)
+            if steps is None:
+                return False
+            visible.extend((task, depth) for depth, task in enumerate(reversed(steps)))
+            plan.extend(steps)
+            planned.update(steps)
+        return True
+
+    if sys.stdin.isatty() and sys.stdout.isatty():
+        choices: dict[Task, tuple[list[Task], int]] = {}
+
+        def preview(parent: Task, options: list[Task]) -> Task:
+            key = _key(parent)
+            selected = next(
+                (task for task in options if _key(task) == decisions.get(key)),
+                options[0],
+            )
+            choices[parent] = (options, options.index(selected))
+            decisions[key] = _key(selected)
+            return selected
+
+        def review() -> list[Row]:
+            build(preview)
+            rows = []
+            for task, depth in visible:
+                row = Row("  " * depth + task.__name__)
+                if task in choices:
+                    options, row.selected = choices[task]
+                    row.options = tuple(option.__name__ for option in options)
+                rows.append(row)
+            return rows
+
+        def change(index: int, selection: int) -> None:
+            task, _ = visible[index]
+            options, _ = choices[task]
+            decisions[_key(task)] = _key(options[selection])
+            save(path, decisions)
+
+        if not curses.wrapper(pick, review, change):
             return
-        plan.extend(steps)
-        satisfied.update(steps)
+        save(path, decisions)
+    elif not build(choose):
+        return
 
     for step in plan:
         step(ctx)
