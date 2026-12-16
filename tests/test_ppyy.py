@@ -13,9 +13,9 @@ def isolated_tasks(monkeypatch, tmp_path):
 
 
 def test_when_guards_registration_at_call_time(monkeypatch):
-    from ppyy.platform import macos
+    from ppyy.platform import is_macos
 
-    @when(enabled=macos)
+    @when(enabled=is_macos)
     def tools():
         ppyy.item("Basic", "brew", install=lambda: None)
 
@@ -29,11 +29,11 @@ def test_when_guards_registration_at_call_time(monkeypatch):
 
 
 def test_when_guards_zero_argument_generator(monkeypatch):
-    from ppyy.platform import macos
+    from ppyy.platform import is_macos
 
     calls = []
 
-    @when(enabled=macos)
+    @when(enabled=is_macos)
     def settings():
         calls.append("read")
         yield "first"

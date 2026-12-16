@@ -63,21 +63,21 @@ def test_readable_state_round_trip(tmp_path):
 
 def test_platform(monkeypatch):
     monkeypatch.setattr("sys.platform", "darwin")
-    assert platform.macos({})
+    assert platform.is_macos({})
     assert not platform.linux()
     assert platform.os_release() == {}
     monkeypatch.setattr("sys.platform", "linux")
     monkeypatch.setattr("platform.release", lambda: "5.15-Microsoft-WSL2")
-    assert platform.wsl({})
+    assert platform.is_wsl({})
     assert platform.linux({})
     read = Mock(side_effect=[OSError, 'ID=ubuntu\nVERSION_ID="22.04"\n# comment'])
     monkeypatch.setattr(Path, "read_text", read)
     assert platform.os_release() == {"ID": "ubuntu", "VERSION_ID": "22.04"}
     read.side_effect = OSError
-    assert not platform.ubuntu()
+    assert not platform.is_ubuntu()
     read.side_effect = None
     read.return_value = "ID=ubuntu"
-    assert platform.ubuntu({})
+    assert platform.is_ubuntu({})
 
 
 def test_package_priority_and_commands(monkeypatch):
@@ -86,8 +86,8 @@ def test_package_priority_and_commands(monkeypatch):
     monkeypatch.setattr(packages, "item", register)
     monkeypatch.setattr("subprocess.run", run)
     monkeypatch.setattr("shutil.which", lambda name: name == "alias")
-    monkeypatch.setattr(platform, "macos", lambda: True)
-    monkeypatch.setattr(platform, "ubuntu", lambda: False)
+    monkeypatch.setattr(platform, "is_macos", lambda: True)
+    monkeypatch.setattr(platform, "is_ubuntu", lambda: False)
     packages.package(
         "CLI",
         "tool,alias",
@@ -109,8 +109,8 @@ def test_package_priority_and_commands(monkeypatch):
     )
     options["cask"]()
     run.assert_called_with(("brew", "install", "--cask", "--", "app"), check=True)
-    monkeypatch.setattr(platform, "macos", lambda: False)
-    monkeypatch.setattr(platform, "ubuntu", lambda: True)
+    monkeypatch.setattr(platform, "is_macos", lambda: False)
+    monkeypatch.setattr(platform, "is_ubuntu", lambda: True)
     packages.package("CLI", "tool", brew="tool", apt="tool", cask="app")
     options = register.call_args[1]
     assert not options["done"]

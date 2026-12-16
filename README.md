@@ -13,7 +13,7 @@ import os
 from shutil import which
 
 from ppyy import predicate, when, need_first, done_when, execute_interactively
-from ppyy.platform import macos
+from ppyy.platform import is_macos
 
 
 @predicate
@@ -21,17 +21,17 @@ def unix(ctx):
     return os.name == "posix"
 
 
-@when(enabled_any=[unix, macos])
+@when(enabled_any=[unix, is_macos])
 def install_python(ctx):
     print("Install Python")
 
 
-@when(enabled=unix, disabled=macos)
+@when(enabled=unix, disabled=is_macos)
 def install_uv_unix(ctx):
     print("Install uv with shell installer")
 
 
-@when(enabled=macos)
+@when(enabled=is_macos)
 def install_uv_macos(ctx):
     print("Install uv with Homebrew")
 
@@ -79,10 +79,10 @@ from shutil import which
 from ppyy import command, execute_interactively, item, when
 from ppyy.files import Files
 from ppyy.packages import package
-from ppyy.platform import macos
+from ppyy.platform import is_macos
 
 
-@when(enabled=macos)
+@when(enabled=is_macos)
 def mac_tools():
     package("Tools/CLI", "gsed", brew="gnu-sed")
 
@@ -105,7 +105,7 @@ execute_interactively()
 - `package` checks the executable name on PATH. Separate aliases with commas.
   Cargo, uv and custom npm actions come before other custom actions, then
   Ubuntu apt or macOS Homebrew and casks. Pass custom actions as callables.
-- `ppyy.platform` provides `macos`, `linux`, `ubuntu` and `wsl`. Call them directly
+- `ppyy.platform` provides `is_macos`, `linux`, `is_ubuntu` and `is_wsl`. Call them directly
   or pass them to `@when`. Use `os_release()` for Linux ID and VERSION_ID.
 - On a zero-argument registration function, `@when` checks conditions with an
   empty context each time you call it. A failed check skips the entire body.

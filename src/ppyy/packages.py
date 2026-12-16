@@ -28,10 +28,10 @@ def package(
     if "npm" in extra:
         methods["npm"] = extra.pop("npm")
     methods.update(extra)
-    if apt and platform.ubuntu():
+    if apt and platform.is_ubuntu():
         methods["apt"] = command("sudo", "apt-get", "install", "-y", "--", apt)
-    if brew and platform.macos():
+    if brew and platform.is_macos():
         methods["brew"] = command("brew", "install", "--", brew)
-    if cask and platform.macos():
+    if cask and platform.is_macos():
         methods["cask"] = command("brew", "install", "--cask", "--", cask)
     item(section, binary, key_prefix="", done=installed, **methods)

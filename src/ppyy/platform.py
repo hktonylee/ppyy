@@ -8,7 +8,7 @@ from typing import Dict, Optional
 from . import Context
 
 
-def macos(ctx: Optional[Context] = None) -> bool:
+def is_macos(ctx: Optional[Context] = None) -> bool:
     return sys.platform == "darwin"
 
 
@@ -16,7 +16,7 @@ def linux(ctx: Optional[Context] = None) -> bool:
     return sys.platform == "linux"
 
 
-def wsl(ctx: Optional[Context] = None) -> bool:
+def is_wsl(ctx: Optional[Context] = None) -> bool:
     return "microsoft" in platform.release().lower()
 
 
@@ -38,5 +38,5 @@ def os_release() -> Dict[str, str]:
     return {}
 
 
-def ubuntu(ctx: Optional[Context] = None) -> bool:
+def is_ubuntu(ctx: Optional[Context] = None) -> bool:
     return os_release().get("ID") == "ubuntu"
