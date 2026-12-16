@@ -136,11 +136,6 @@ existing selections and choosing the first action for skipped items.
 A mixed section has both enabled and skipped items. Numbered prompts still
 ask about each item separately.
 
-Use `@need_first(skip, copy, ask=True, section="Tools", individual=True)`
-for actions that require an explicit choice. Section On leaves starred rows
-unchanged. Section Off clears them too. A section containing only starred
-rows shows `manual` once an item is selected.
-
 ## Interrupted runs
 
 Each answer is saved atomically in a private directory under the system temp

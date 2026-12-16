@@ -52,8 +52,6 @@ def _draw(screen: "curses.window", rows: List[Row], cursor: int, top: int) -> in
         screen.addstr(y, 0, line[: max(0, width - 1)], style)
     if height > 1:
         hints = "Enter Run   q Quit   ↑↓ Move   ←→ Choose"
-        if any(row.label.startswith("* ") for row in rows):
-            hints += "   * Pick individually"
         screen.addstr(height - 1, 0, hints[: width - 1], curses.A_BOLD)
     screen.refresh()
     return top

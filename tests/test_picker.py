@@ -201,7 +201,7 @@ def test_option_text_stays_aligned(terminal, selected):
     assert f"[{rows[2].options[selected]}]" in lines[2]
 
 
-def test_individual_choices_require_explicit_selection(terminal):
+def test_section_toggle_controls_packages_and_files(terminal):
     calls = []
 
     def skip(ctx):
@@ -217,35 +217,21 @@ def test_individual_choices_require_explicit_selection(terminal):
     def tool(ctx):
         pass
 
-    @need_first(skip, link, ask=True, section="Tools", individual=True)
+    @need_first(skip, link, ask=True, section="Tools")
     def config(ctx):
         pass
 
-    @need_first(skip, link, ask=True, section="Files", individual=True)
-    def files(ctx):
-        pass
-
-    up, down, right, left = (
-        curses.KEY_UP,
-        curses.KEY_DOWN,
-        curses.KEY_RIGHT,
-        curses.KEY_LEFT,
-    )
-    terminal.getch.side_effect = [right, down, down, down, right, 10]
-    execute_interactively()
-    assert calls == ["package"]
-    lines = [call[0][2] for call in terminal.addstr.call_args_list]
-    assert any("* config" in line and "[skip]" in line for line in lines)
-    assert any("Pick individually" in line for line in lines)
-    calls.clear()
-    terminal.getch.side_effect = [down, down, right, up, up, right, 10]
+    terminal.getch.side_effect = [curses.KEY_RIGHT, 10]
     execute_interactively()
     assert calls == ["package", "link"]
+    lines = [call[0][2] for call in terminal.addstr.call_args_list]
+    assert any("config" in line and "[link]" in line for line in lines)
+    assert all("* " not in line and "manual" not in line for line in lines)
+
     calls.clear()
-    terminal.getch.side_effect = [down, down, down, down, right, up, left, 10]
+    terminal.getch.side_effect = [curses.KEY_RIGHT, curses.KEY_LEFT, 10]
     execute_interactively()
     assert not calls
-    assert any("[manual]" in call[0][2] for call in terminal.addstr.call_args_list)
 
 
 def test_no_choices_still_allows_review(terminal):

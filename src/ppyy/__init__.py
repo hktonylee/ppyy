@@ -55,7 +55,6 @@ class _Rule:
     completion_checks: List[Predicate] = field(default_factory=list)
     ask: bool = False
     section: Optional[str] = None
-    individual: bool = False
 
 
 _rules: Dict[Task, _Rule] = {}
@@ -102,12 +101,10 @@ def need_first(
     *alternatives: Task,
     ask: bool = False,
     section: Optional[str] = None,
-    individual: bool = False,
 ) -> Callable[[Task], Task]:
     """Use the first runnable alternative or ask during interactive planning.
 
     For selectable section items, supply a no-op as the first alternative.
-    Set individual=True to require direct selection when enabling a section.
     """
     if not alternatives:
         raise ValueError("need_first requires at least one task")
@@ -119,7 +116,6 @@ def need_first(
         rule.alternatives = alternatives
         rule.ask = ask
         rule.section = section
-        rule.individual = individual
         return task
 
     return register
@@ -316,9 +312,7 @@ def execute_interactively(
                         targets.append(name)
                     if row.options:
                         groups[name].append(task)
-                    row.label = (
-                        "* " if rule.individual and row.options else "  "
-                    ) + row.label
+                    row.label = "  " + row.label
                 rows.append(row)
                 targets.append(task)
             for name, members in groups.items():
@@ -327,10 +321,7 @@ def execute_interactively(
                 states = {choices[task][1] != 0 for task in members}
                 header = headers[name]
                 header.options = ("off", "on")
-                if all(_rules[member].individual for member in members):
-                    header.options = ("off", "manual")
-                    header.selected = int(True in states)
-                elif len(states) > 1:
+                if len(states) > 1:
                     header.options = ("off", "on", "mixed")
                     header.selected = 2
                 else:
@@ -341,8 +332,6 @@ def execute_interactively(
             target = targets[index]
             if isinstance(target, str):
                 for member in groups[target]:
-                    if selection and _rules[member].individual:
-                        continue
                     options, current = choices[member]
                     selected = max(1, current) if selection else 0
                     decisions[_key(member)] = _key(options[selected])
