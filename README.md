@@ -86,7 +86,7 @@ option. Its prerequisites appear below. A selected option gets its own row
 only if it has another choice to make.
 
 ```text
-> install_ipython       todo  [install_ipython_uv]  install_ipython_pip
+> install_ipython             [install_ipython_uv]  install_ipython_pip
     install_uv          ?
       install_uv_macos  ?
 
@@ -100,7 +100,7 @@ or output uses numbered prompts instead, where an empty answer cancels.
 With `@done_when(check)`, a true result from `check(ctx)` marks the task as
 complete. Its prerequisites need no further work, and its parent can run.
 The status column shows the result at planning time. `✓` means complete,
-`todo` means the check returned false, and `?` means no check is defined.
+a blank cell means the check returned false, and `?` means no check is defined.
 Completed `ask=True` rows default to **skip**. Pick an action on the row to
 rerun it once. Saved choices and section **On** never trigger a reinstall.
 Section **Off** also clears manually selected reruns.

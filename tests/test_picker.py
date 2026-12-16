@@ -274,8 +274,8 @@ def test_completion_column_and_section_toggle(terminal):
     execute_interactively()
     lines = [call[0][2] for call in terminal.addstr.call_args_list]
     assert lines[1].split() == ["installed", "✓", "[skip]", "install"]
-    assert lines[1].index("✓") == lines[2].index("todo")
-    assert lines[2].index("todo") < lines[2].index("[skip]")
+    assert lines[2].split() == ["pending", "[skip]", "install"]
+    assert lines[1].index("[skip]") == lines[2].index("[skip]")
     assert lines[3].strip() == "Complete"
     assert lines[4].split() == ["finished", "✓", "[skip]", "install"]
     assert calls == ["install", "pending"]
