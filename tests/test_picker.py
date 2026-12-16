@@ -198,3 +198,50 @@ def test_option_text_stays_aligned(terminal, selected):
     assert lines[0].index("on") == lines[1].index("uv") == lines[2].index("brew")
     assert lines[0].index("mixed") == lines[2].index("cargo") == lines[3].index("apt")
     assert f"[{rows[2].options[selected]}]" in lines[2]
+
+
+def test_individual_choices_require_explicit_selection(terminal):
+    calls = []
+
+    def skip(ctx):
+        pass
+
+    def package(ctx):
+        calls.append("package")
+
+    def link(ctx):
+        calls.append("link")
+
+    @need_first(skip, package, ask=True, section="Tools")
+    def tool(ctx):
+        pass
+
+    @need_first(skip, link, ask=True, section="Tools", individual=True)
+    def config(ctx):
+        pass
+
+    @need_first(skip, link, ask=True, section="Files", individual=True)
+    def files(ctx):
+        pass
+
+    up, down, right, left = (
+        curses.KEY_UP,
+        curses.KEY_DOWN,
+        curses.KEY_RIGHT,
+        curses.KEY_LEFT,
+    )
+    terminal.getch.side_effect = [right, down, down, down, right, 10]
+    execute_interactively()
+    assert calls == ["package"]
+    lines = [call.args[2] for call in terminal.addstr.call_args_list]
+    assert any("* config" in line and "[skip]" in line for line in lines)
+    assert any("Pick individually" in line for line in lines)
+    calls.clear()
+    terminal.getch.side_effect = [down, down, right, up, up, right, 10]
+    execute_interactively()
+    assert calls == ["package", "link"]
+    calls.clear()
+    terminal.getch.side_effect = [down, down, down, down, right, up, left, 10]
+    execute_interactively()
+    assert not calls
+    assert any("[manual]" in call.args[2] for call in terminal.addstr.call_args_list)
