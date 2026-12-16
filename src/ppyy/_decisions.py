@@ -10,6 +10,10 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Dict
 
+import yaml
+
+_YAML = (".yaml", ".yml")
+
 
 def decision_path() -> Path:
     directory = Path(tempfile.gettempdir()) / f"ppyy-{os.getuid()}"
@@ -24,22 +28,32 @@ def decision_path() -> Path:
 def load(path: Path) -> Dict[str, str]:
     if not path.exists():
         return {}
+    text = path.read_text(encoding="utf-8")
+    data = yaml.safe_load(text) if path.suffix.lower() in _YAML else json.loads(text)
+    if data is None:
+        return {}
+    if not isinstance(data, dict) or not all(
+        isinstance(key, str) and isinstance(value, str) for key, value in data.items()
+    ):
+        raise ValueError(f"Expected a mapping of task names to action names in {path}")
     # Older scripts qualified both tasks and actions with __main__.
     prefix = re.compile(r"^(rerun:)?__main__\.")
     return {
-        prefix.sub(r"\1", key): prefix.sub(r"\1", value)
-        for key, value in json.loads(path.read_text()).items()
+        prefix.sub(r"\1", key): prefix.sub(r"\1", value) for key, value in data.items()
     }
 
 
 def save(path: Path, decisions: Dict[str, str]) -> None:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
-        mode="w", dir=str(path.parent), delete=False
+        mode="w", encoding="utf-8", dir=str(path.parent), delete=False
     ) as output:
         try:
-            json.dump(decisions, output, indent=2)
-            output.write("\n")
+            if path.suffix.lower() in _YAML:
+                yaml.safe_dump(decisions, output, sort_keys=False, allow_unicode=True)
+            else:
+                json.dump(decisions, output, indent=2)
+                output.write("\n")
             output.close()
             os.replace(output.name, path)
         finally:

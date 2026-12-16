@@ -324,9 +324,10 @@ def test_section_numbered_prompt():
     assert "Tools / app" in prompt.call_args[0][0]
 
 
-def test_persistent_choices_require_confirmation_on_reuse(tmp_path):
+@pytest.mark.parametrize("filename", ["choices", "state.yaml"])
+def test_persistent_choices_require_confirmation_on_reuse(tmp_path, filename):
     calls = []
-    path = tmp_path / "state" / "choices"
+    path = tmp_path / "state" / filename
 
     def first(ctx):
         pytest.fail()
@@ -357,3 +358,22 @@ def test_failed_save_preserves_previous_state(tmp_path):
         ppyy.save(path, {"tool": "brew"})
     assert path.read_text() == "{}"
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_yaml_decisions(tmp_path):
+    path = tmp_path / "state.yml"
+    path.touch()
+    assert ppyy.load(path) == {}
+    choices = {
+        "rerun:Tools / café": "Tools / café.uv",
+        "Basic / rg": "skip",
+        "file:Shell / .rc": "on",
+    }
+    ppyy.save(path, choices)
+    assert path.read_text(encoding="utf-8").startswith(
+        "rerun:Tools / café: Tools / café.uv\nBasic / rg: skip\n"
+    )
+    assert ppyy.load(path) == choices
+    path.write_text("tool: [invalid]")
+    with pytest.raises(ValueError, match="mapping"):
+        ppyy.load(path)

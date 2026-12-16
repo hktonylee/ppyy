@@ -193,7 +193,8 @@ run `from ppyy._decisions import decision_path` and
 `if decision_path().exists(): decision_path().unlink()` inside the installer before planning.
 
 To keep choices after success, pass an explicit file path. Missing parent
-directories are created on save. Older JSON files with `__main__.` prefixes
+directories are created on save. Use `.yaml` or `.yml` for YAML. Other paths use
+JSON. Older files with `__main__.` prefixes
 are still accepted. The next save removes those prefixes and formats one
 choice per line. Numbered prompts ask for confirmation before
 running a plan that reuses persistent choices.
@@ -201,5 +202,5 @@ running a plan that reuses persistent choices.
 ```python
 from pathlib import Path
 
-execute_interactively(state_path=Path.home() / ".local/state/home-install")
+execute_interactively(state_path=Path.home() / ".local/state/home-install/state.yaml")
 ```
