@@ -1,0 +1,93 @@
+# ppyy
+
+**Pick Paths, Yield Your Way.** An interactive, programmable dependency resolver for Unix.
+
+Requires Python 3.13+. Install from this checkout with `python -m pip install .`.
+
+## Try it
+
+Save as `install.py` and run `python install.py`. This example prints each step.
+
+```python
+import os
+import sys
+
+from ppyy import predicate, when, need_first, execute_interactively
+
+
+@predicate
+def unix(ctx):
+    return os.name == "posix"
+
+
+@predicate
+def macos(ctx):
+    return sys.platform == "darwin"
+
+
+@when(enabled_any=[unix, macos])
+def install_python(ctx):
+    print("Install Python")
+
+
+@when(enabled=unix, disabled=macos)
+def install_uv_unix(ctx):
+    print("Install uv with shell installer")
+
+
+@when(enabled=macos)
+def install_uv_macos(ctx):
+    print("Install uv with Homebrew")
+
+
+@need_first(install_uv_macos, install_uv_unix)
+def install_uv(ctx):
+    print("uv ready")
+
+
+@need_first(install_uv)
+def install_ipython_uv(ctx):
+    print("Install IPython with uv")
+
+
+@need_first(install_python)
+def install_ipython_pip(ctx):
+    print("Install IPython with pip")
+
+
+@need_first(install_ipython_uv, install_ipython_pip, ask=True)
+def install_ipython(ctx):
+    print("IPython ready")
+
+
+if __name__ == "__main__":
+    execute_interactively()
+```
+
+## How choices work
+
+1. Pick one eligible top-level task by number. Tasks referenced by
+   `need_first` appear only as dependencies. Use `@when()` for an unconditional task.
+2. For each `need_first`, ppyy checks alternatives in order, including their
+   prerequisites. The first runnable path wins by default. With `ask=True`,
+   choose between runnable alternatives when more than one remains.
+   Press Enter to stop planning without running any tasks.
+3. After all decisions, ppyy runs the deepest dependency first and the selected
+   task last. Exceptions stop execution. No other installer runs as a fallback.
+
+Predicates should have no side effects. All supplied `when` conditions must pass.
+A true `disabled` vetoes the task. A nonempty `enabled_any` needs one match.
+Predicates and tasks share one dictionary, optionally supplied as `ctx`.
+
+For unattended use, call `ppyy.execute(install_ipython)`. This takes the first
+eligible path even for `ask=True` and ignores saved interactive answers.
+
+## Interrupted runs
+
+Each answer is saved atomically in a private directory under the system temp
+directory, keyed by user and script path. Use stable, unique function names.
+Restarting the script automatically reuses still-eligible answers and starts
+the plan from the beginning. Make installers safe to rerun. Context and step
+completion are not saved. Success clears the file. To discard pending answers,
+run `from ppyy._decisions import decision_path` and
+`decision_path().unlink(missing_ok=True)` inside the installer before planning.
