@@ -108,6 +108,29 @@ execute_interactively()
 - `append_once` and `inject` edit files immediately. Wrap them in a callable
   when offering them as picker actions.
 
+### Named file choices
+
+Pass `choices` instead of `src` to offer several sources for one destination.
+The picker lists them in mapping order after **skip**.
+
+```python
+files.link(
+    "Tmux",
+    dst=".tmux_mouse.conf",
+    choices={"new": "tmux/mouse_new.conf", "old": "tmux/mouse_old.conf"},
+)
+files.copy_sample(
+    "Tmux",
+    dst=".tmux.conf",
+    choices={"minimal": "tmux/minimal.conf", "full": "tmux/full.conf"},
+)
+```
+
+A matching link or sample shows ✓. You can switch between known symlink
+targets. Other symlinks and directories are left alone. For an existing
+regular file, `backup_<name>` keeps the original as `.bak` and refuses to
+overwrite an existing backup.
+
 ## How choices work
 
 1. ppyy plans all eligible top-level tasks in registration order. Tasks

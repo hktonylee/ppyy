@@ -2,9 +2,10 @@
 
 import os
 import subprocess
+import tempfile
 from functools import partial
 from pathlib import Path
-from typing import Optional, Set, Union
+from typing import Dict, Mapping, Optional, Set, Tuple, Union
 
 from . import command, item
 from ._items import Action
@@ -38,7 +39,20 @@ def link_to(source: Path, target: Path, hard: bool = False) -> None:
         target.symlink_to(source)
 
 
-def replace_link(source: Path, target: Path) -> None:
+def _switch_link(source: Path, target: Path, current: Path) -> None:
+    if not source.exists():
+        raise FileNotFoundError(source)
+    if not target.is_symlink() or not target.samefile(current):
+        raise FileExistsError(target)
+    if target.samefile(source):
+        return
+    with tempfile.TemporaryDirectory(dir=str(target.parent)) as folder:
+        link = Path(folder) / "link"
+        link.symlink_to(source)
+        link.replace(target)
+
+
+def _with_backup(target: Path, create: Action) -> None:
     # Keep the original file available and never replace a directory.
     backup = target.with_name(target.name + ".bak")
     if (
@@ -50,10 +64,14 @@ def replace_link(source: Path, target: Path) -> None:
         raise FileExistsError(target)
     target.rename(backup)
     try:
-        link_to(source, target)
+        create()
     except Exception:
         backup.rename(target)
         raise
+
+
+def replace_link(source: Path, target: Path) -> None:
+    _with_backup(target, partial(link_to, source, target))
 
 
 def replace_empty_dir(source: Path, target: Path) -> None:
@@ -121,50 +139,101 @@ class Files:
     def hardlink(self, section: str, src: _Path, dst: _Path) -> None:
         self.link(section, src, dst, hard=True)
 
-    def link(self, section: str, src: _Path, dst: _Path, *, hard: bool = False) -> None:
-        source, target = self.root / src, self.home / dst
-        exists = target.exists()
-        linked = (
-            exists
-            and target.is_symlink() != hard
-            and source.exists()
-            and target.samefile(source)
-        )
-        if target.is_symlink() and not linked:
+    def _sources(
+        self,
+        src: Optional[_Path],
+        dst: Optional[_Path],
+        choices: Optional[Mapping[str, _Path]],
+        default: str,
+    ) -> Tuple[Path, Dict[str, Path]]:
+        if dst is None or (src is None) == (choices is None):
+            raise ValueError("Provide dst and exactly one of src or choices")
+        if src is not None:
+            return Path(dst), {default: self.root / src}
+        if not choices or any(
+            not name.strip()
+            or name in {"skip", "done", "section", "label", "key_prefix"}
+            for name in choices
+        ):
+            raise ValueError("Provide nonempty choices with valid action names")
+        return Path(dst), {name: self.root / path for name, path in choices.items()}
+
+    def link(
+        self,
+        section: str,
+        src: Optional[_Path] = None,
+        dst: Optional[_Path] = None,
+        *,
+        hard: bool = False,
+        choices: Optional[Mapping[str, _Path]] = None,
+    ) -> None:
+        """Offer a link to one source or a choice of named symlink targets."""
+        if hard and choices is not None:
+            raise ValueError("Named choices require symbolic links")
+        path, sources = self._sources(src, dst, choices, "hardlink" if hard else "link")
+        target = self.home / path
+        actions: Dict[str, Action]
+        current = None
+        if target.exists() and target.is_symlink() != hard:
+            current = next(
+                (
+                    source
+                    for source in sources.values()
+                    if source.exists() and target.samefile(source)
+                ),
+                None,
+            )
+        if target.is_symlink() and current is None:
             return
-        if linked or not exists:
-            if not exists:
-                self.directory(section, Path(dst).parent)
-            action = "hardlink" if hard else "link"
-            file_item(
-                section,
-                str(dst),
-                done=linked,
-                **{action: partial(link_to, source, target, hard)},
-            )
-        elif target.is_dir() and not hard and not any(target.iterdir()):
-            file_item(
-                section,
-                str(dst),
-                done=False,
-                replace_empty_dir=partial(replace_empty_dir, source, target),
-            )
+
+        if current is not None and choices is not None:
+            actions = {
+                name: partial(_switch_link, source, target, current)
+                for name, source in sources.items()
+            }
+        elif current is not None or not target.exists():
+            if current is None:
+                self.directory(section, path.parent)
+            actions = {
+                name: partial(link_to, source, target, hard)
+                for name, source in sources.items()
+            }
         elif target.is_file() and not hard:
-            file_item(
-                section,
-                str(dst),
-                done=False,
-                backup_and_link=partial(replace_link, source, target),
-            )
+            actions = {
+                ("backup_" + name if choices else "backup_and_link"): partial(
+                    replace_link, source, target
+                )
+                for name, source in sources.items()
+            }
+        elif (
+            choices is None
+            and not hard
+            and target.is_dir()
+            and not any(target.iterdir())
+        ):
+            actions = {
+                "replace_empty_dir": partial(replace_empty_dir, sources["link"], target)
+            }
+        else:
+            return
+        file_item(section, str(path), done=current is not None, **actions)
 
     def copy_sample(
-        self, section: str, src: _Path, dst: _Path, private: bool = False
+        self,
+        section: str,
+        src: Optional[_Path] = None,
+        dst: Optional[_Path] = None,
+        private: bool = False,
+        *,
+        choices: Optional[Mapping[str, _Path]] = None,
     ) -> None:
-        source, target = self.root / src, self.home / dst
+        """Offer a sample file or a choice of named samples."""
+        path, sources = self._sources(src, dst, choices, "copy")
+        target = self.home / path
         if target.is_symlink() or target.is_dir():
             return
 
-        def write(mode: str) -> None:
+        def write(source: Path, mode: str) -> None:
             if not parent_ready(target):
                 return
             data = source.read_bytes()
@@ -173,25 +242,46 @@ class Files:
                     os.fchmod(output.fileno(), 0o600)
                 output.write(data)
 
+        if not target.exists():
+            self.directory(section, path.parent)
+            copies = {
+                name: partial(write, source, "xb") for name, source in sources.items()
+            }
+            file_item(section, str(path), done=False, **copies)
+            return
+
+        if choices is not None:
+            contents = target.read_bytes()
+            done = any(source.read_bytes() == contents for source in sources.values())
+
+            def replace(source: Path) -> None:
+                if source.read_bytes() != target.read_bytes():
+                    _with_backup(target, partial(write, source, "xb"))
+
+            replacements = {
+                "backup_" + name: partial(replace, source)
+                for name, source in sources.items()
+            }
+            file_item(section, str(path), done=done, **replacements)
+            return
+
+        source = sources["copy"]
+
         def diff() -> None:
             result = subprocess.run(["diff", "-u", source, target], check=False)
             if result.returncode != 1:
                 result.check_returncode()
 
-        if not target.exists():
-            self.directory(section, Path(dst).parent)
-            file_item(section, str(dst), done=False, copy=partial(write, "xb"))
-        else:
-            file_item(
-                section,
-                str(dst),
-                done=source.read_bytes() == target.read_bytes(),
-                diff=diff,
-                replace=partial(write, "wb"),
-                append=partial(write, "ab"),
-                edit=command("vim", target),
-                patch=command("vimdiff", source, target),
-            )
+        file_item(
+            section,
+            str(path),
+            done=source.read_bytes() == target.read_bytes(),
+            diff=diff,
+            replace=partial(write, source, "wb"),
+            append=partial(write, source, "ab"),
+            edit=command("vim", target),
+            patch=command("vimdiff", source, target),
+        )
 
 
 _files = Files(Path("."), Path.home())

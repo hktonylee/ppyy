@@ -232,3 +232,95 @@ def test_file_edits(tmp_path):
     assert path.read_text() == "before\nmarker\nafter\n"
     with pytest.raises(ValueError, match="Missing"):
         files.inject(path, "unknown", "other")
+
+
+def test_link_choices_switch_only_known_links(catalog):
+    plan, actions, source = catalog
+    target = source.parent / "config"
+    other = source.parent / "other"
+    choices = {"new": source, "old": "other"}
+    plan.link("Tools", dst="config", choices=choices)
+    assert not actions["config"]["done"]
+    actions["config"]["new"]()
+    assert target.samefile(source)
+
+    plan.link("Tools", dst="config", choices=choices)
+    options = actions["config"]
+    assert options["done"]
+    options["new"]()
+    with pytest.raises(FileNotFoundError):
+        options["old"]()
+    assert target.samefile(source)
+    other.write_text("old")
+    options["old"]()
+    assert target.samefile(other)
+    with pytest.raises(FileExistsError):
+        options["new"]()
+
+    actions.clear()
+    target.unlink()
+    target.symlink_to("unknown")
+    plan.link("Tools", dst="config", choices=choices)
+    assert not actions and target.is_symlink()
+    target.unlink()
+    target.mkdir()
+    plan.link("Tools", dst="config", choices=choices)
+    assert not actions and target.is_dir()
+
+
+def test_link_choices_backup(catalog):
+    plan, actions, source = catalog
+    target = source.parent / "config"
+    target.write_text("local")
+    plan.link("Tools", dst="config", choices={"new": source, "old": "other"})
+    assert not actions["config"]["done"]
+    actions["config"]["backup_new"]()
+    assert target.samefile(source)
+    assert (source.parent / "config.bak").read_text() == "local"
+
+
+def test_copy_choices(catalog):
+    plan, actions, source = catalog
+    target = source.parent / "dir/config"
+    other = source.parent / "other"
+    other.write_text("full")
+    choices = {"minimal": "source", "full": other}
+    plan.copy_sample("Tools", dst="dir/config", choices=choices, private=True)
+    assert not actions["dir/config"]["done"]
+    actions["dir"]["mkdir"]()
+    actions["dir/config"]["minimal"]()
+    assert target.read_bytes() == source.read_bytes()
+    assert target.stat().st_mode & 0o777 == 0o600
+
+    plan.copy_sample("Tools", dst="dir/config", choices=choices)
+    assert actions["dir/config"]["done"]
+    target.write_text("local")
+    plan.copy_sample("Tools", dst="dir/config", choices=choices)
+    assert not actions["dir/config"]["done"]
+    other.unlink()
+    with pytest.raises(FileNotFoundError):
+        actions["dir/config"]["backup_full"]()
+    assert target.read_text() == "local"
+    other.write_text("full")
+    actions["dir/config"]["backup_full"]()
+    actions["dir/config"]["backup_full"]()
+    assert target.read_text() == "full"
+    assert target.with_name("config.bak").read_text() == "local"
+    with pytest.raises(FileExistsError):
+        actions["dir/config"]["backup_minimal"]()
+
+
+def test_invalid_file_choices(catalog):
+    plan, actions, source = catalog
+    for method in (plan.link, plan.copy_sample):
+        with pytest.raises(ValueError):
+            method("Tools", dst="config")
+        with pytest.raises(ValueError):
+            method("Tools", src=source, dst="config", choices={"a": source})
+        with pytest.raises(ValueError):
+            method("Tools", dst="config", choices={})
+        with pytest.raises(ValueError):
+            method("Tools", dst="config", choices={"skip": source})
+    with pytest.raises(ValueError):
+        plan.link("Tools", dst="config", hard=True, choices={"a": source})
+    assert not actions
