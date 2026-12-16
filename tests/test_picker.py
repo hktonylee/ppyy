@@ -80,3 +80,79 @@ def test_scrolling_and_resize(terminal):
     lines = [call.args[2] for call in terminal.addstr.call_args_list]
     assert lines[0] == "> task  < [firs"
     assert lines[-1] == "> another"
+
+
+def test_section_toggle_mixed_resume_and_override(terminal):
+    calls = []
+
+    @skip_when(lambda ctx: True)
+    def skip(ctx):
+        pytest.fail()
+
+    def first(ctx):
+        calls.append("first")
+
+    def other(ctx):
+        calls.append("other")
+
+    @need_first(skip, first, other, ask=True, section="Tools")
+    def one(ctx):
+        pass
+
+    @need_first(skip, first, ask=True, section="Tools")
+    def two(ctx):
+        pass
+
+    @need_first(skip, other, ask=True, section="Elsewhere")
+    def unrelated(ctx):
+        pass
+
+    terminal.getch.side_effect = [
+        curses.KEY_DOWN,
+        curses.KEY_LEFT,
+        curses.KEY_UP,
+        curses.KEY_RIGHT,
+        ord("q"),
+    ]
+    execute_interactively()
+    assert not calls
+    lines = [call.args[2] for call in terminal.addstr.call_args_list]
+    assert any("Tools" in line and "[mixed]" in line for line in lines)
+    assert any("Tools" in line and "[on]" in line for line in lines)
+    assert any("Elsewhere" in line and "[off]" in line for line in lines)
+    terminal.getch.side_effect = [10]
+    execute_interactively()
+    assert calls == ["other", "first"]
+
+    calls.clear()
+    terminal.getch.side_effect = [curses.KEY_RIGHT, curses.KEY_LEFT, 10]
+    execute_interactively()
+    assert not calls
+    terminal.getch.side_effect = [
+        curses.KEY_RIGHT,
+        curses.KEY_DOWN,
+        curses.KEY_LEFT,
+        10,
+    ]
+    execute_interactively()
+    assert calls == ["first"]
+
+
+def test_section_omits_unavailable_off_option(terminal):
+    @ppyy.when(enabled=lambda ctx: False)
+    def unavailable(ctx):
+        pytest.fail()
+
+    def first(ctx):
+        pass
+
+    def second(ctx):
+        pass
+
+    @need_first(unavailable, first, second, section="Tools", ask=True)
+    def task(ctx):
+        pass
+
+    terminal.getch.side_effect = [ord("q")]
+    execute_interactively()
+    assert "Tools" not in terminal.addstr.call_args_list[0].args[2]

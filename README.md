@@ -108,6 +108,31 @@ Predicates and tasks share one dictionary, optionally supplied as `ctx`.
 For unattended use, import `execute` from `ppyy` and call `execute(install_ipython)`. This takes the first
 eligible path even for `ask=True` and ignores saved interactive answers.
 
+## Section toggles
+
+Use the same `section` name for consecutive optional choices. Put a no-op
+first and keep the parent empty. The selected alternative performs the work.
+
+```python
+def skip(ctx):
+    pass
+
+
+def install_editor(ctx):
+    print("Install editor")
+
+
+@need_first(skip, install_editor, ask=True, section="Tools")
+def editor(ctx):
+    pass
+```
+
+On a terminal section row, **Right** enables every available item, keeping
+existing selections and choosing the first action for skipped items.
+**Left** selects the no-op for every item. Individual choices remain editable.
+A mixed section has both enabled and skipped items. Numbered prompts still
+ask about each item separately.
+
 ## Interrupted runs
 
 Each answer is saved atomically in a private directory under the system temp

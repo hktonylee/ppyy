@@ -30,6 +30,7 @@ class _Rule:
     alternatives: tuple[Task, ...] = ()
     skip: list[Predicate] = field(default_factory=list)
     ask: bool = False
+    section: str | None = None
 
 
 _rules: dict[Task, _Rule] = {}
@@ -72,8 +73,14 @@ def skip_when(done: Predicate) -> Callable[[Task], Task]:
     return register
 
 
-def need_first(*alternatives: Task, ask: bool = False) -> Callable[[Task], Task]:
-    """Use the first runnable alternative or ask during interactive planning."""
+def need_first(
+    *alternatives: Task, ask: bool = False, section: str | None = None
+) -> Callable[[Task], Task]:
+    """Use the first runnable alternative or ask during interactive planning.
+
+    For selectable section items, supply a no-op as the first alternative.
+    The terminal section toggle selects that option or the first enabled action.
+    """
     if not alternatives:
         raise ValueError("need_first requires at least one task")
 
@@ -83,6 +90,7 @@ def need_first(*alternatives: Task, ask: bool = False) -> Callable[[Task], Task]
             raise ValueError(f"{task.__name__} already has a need_first rule")
         rule.alternatives = alternatives
         rule.ask = ask
+        rule.section = section
         return task
 
     return register
@@ -190,7 +198,10 @@ def execute_interactively(ctx: Context | None = None) -> None:
             if decisions.get(key) == _key(option):
                 print(f"Resuming {parent.__name__} with {option.__name__}")
                 return option
-        selected = _prompt(f"Choose for {parent.__name__}", options)
+        name = parent.__name__
+        if section := _rules[parent].section:
+            name = f"{section} / {name}"
+        selected = _prompt(f"Choose for {name}", options)
         if selected:
             decisions[key] = _key(selected)
             save(path, decisions)
@@ -229,21 +240,59 @@ def execute_interactively(ctx: Context | None = None) -> None:
             decisions[key] = _key(selected)
             return selected
 
+        targets: list[Task | str] = []
+        groups: dict[str, list[Task]] = {}
+
         def review() -> list[Row]:
+            choices.clear()
             build(preview)
-            rows = []
+            targets.clear()
+            groups.clear()
+            rows: list[Row] = []
+            headers: dict[str, Row] = {}
+            inline: set[Task] = set()
             for task, depth in visible:
+                if task in inline:
+                    continue
                 row = Row("  " * depth + task.__name__)
                 if task in choices:
                     options, row.selected = choices[task]
                     row.options = tuple(option.__name__ for option in options)
+                    rule = _rules[task]
+                    if rule.section and options[0] is rule.alternatives[0]:
+                        name = rule.section
+                        if name not in groups:
+                            groups[name] = []
+                            headers[name] = Row(name, ("off", "on"), header=True)
+                            rows.append(headers[name])
+                            targets.append(name)
+                        groups[name].append(task)
+                        # Plain action leaves already appear in the option column.
+                        if options[row.selected] not in _rules:
+                            inline.add(options[row.selected])
+                        row.label = "  " + row.label
                 rows.append(row)
+                targets.append(task)
+            for name, members in groups.items():
+                states = {choices[task][1] != 0 for task in members}
+                header = headers[name]
+                if len(states) > 1:
+                    header.options = ("off", "on", "mixed")
+                    header.selected = 2
+                else:
+                    header.selected = int(True in states)
             return rows
 
         def change(index: int, selection: int) -> None:
-            task, _ = visible[index]
-            options, _ = choices[task]
-            decisions[_key(task)] = _key(options[selection])
+            target = targets[index]
+            if isinstance(target, str):
+                for member in groups[target]:
+                    options, current = choices[member]
+                    selected = max(1, current) if selection else 0
+                    decisions[_key(member)] = _key(options[selected])
+            else:
+                options, _ = choices[target]
+                decisions[_key(target)] = _key(options[selection])
             save(path, decisions)
 
         if not curses.wrapper(pick, review, change):

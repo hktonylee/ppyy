@@ -313,3 +313,19 @@ def test_later_choice_already_satisfied():
     with patch("builtins.input", side_effect=["2"]):
         execute_interactively()
     assert calls == ["parent"]
+
+
+def test_section_numbered_prompt():
+    def skip(ctx):
+        pass
+
+    def run(ctx):
+        pytest.fail()
+
+    @need_first(skip, run, ask=True, section="Tools")
+    def app(ctx):
+        pass
+
+    with patch("builtins.input", return_value="1") as prompt:
+        execute_interactively()
+    assert "Tools / app" in prompt.call_args.args[0]

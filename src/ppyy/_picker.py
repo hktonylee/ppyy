@@ -10,6 +10,7 @@ class Row:
     label: str
     options: tuple[str, ...] = ()
     selected: int = 0
+    header: bool = False
 
 
 def _draw(screen: curses.window, rows: list[Row], cursor: int, top: int) -> int:
@@ -23,6 +24,8 @@ def _draw(screen: curses.window, rows: list[Row], cursor: int, top: int) -> int:
     for y, row in enumerate(rows[top : top + count]):
         active = top + y == cursor
         style = curses.A_REVERSE if active else curses.A_NORMAL
+        if row.header:
+            style |= curses.A_BOLD
         prefix = "> " if active else "  "
         line = prefix + row.label
         if row.options:
@@ -67,5 +70,10 @@ def pick(
             row = rows[cursor]
             if row.options:
                 delta = 1 if key == curses.KEY_RIGHT else -1
-                change(cursor, (row.selected + delta) % len(row.options))
+                selection = (
+                    int(delta > 0)
+                    if row.header
+                    else (row.selected + delta) % len(row.options)
+                )
+                change(cursor, selection)
                 rows = review()
