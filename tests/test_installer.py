@@ -1,0 +1,203 @@
+import json
+import subprocess
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+import ppyy
+from ppyy import files, item, packages, platform
+
+
+def test_item_restores_script_keys(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(ppyy, "_rules", {})
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    monkeypatch.setattr("builtins.input", lambda prompt: "y")
+    calls = []
+    item("Empty", "empty")
+    item("Tools/Python", "tool", done=False, uv=lambda: calls.append("uv"))
+    files.file_item("Config", ".rc", copy=lambda: pytest.fail())
+    item("Tools", "installed", done=True, install=lambda: pytest.fail())
+    state = tmp_path / "state"
+    saved = {
+        "__main__.Tools/Python / tool": "__main__.Tools/Python / tool.uv",
+        "__main__.file:Config / .rc": "__main__.skip",
+    }
+    state.write_text(json.dumps(saved))
+    ppyy.execute_interactively(state_path=state)
+    assert calls == ["uv"]
+    assert "Tools/Python / tool → uv" in capsys.readouterr().out
+    assert json.loads(state.read_text()) == saved
+
+
+def test_platform(monkeypatch):
+    monkeypatch.setattr("sys.platform", "darwin")
+    assert platform.macos({})
+    assert not platform.linux()
+    assert platform.os_release() == {}
+    monkeypatch.setattr("sys.platform", "linux")
+    monkeypatch.setattr("platform.release", lambda: "5.15-Microsoft-WSL2")
+    assert platform.wsl({})
+    assert platform.linux({})
+    read = Mock(side_effect=[OSError, 'ID=ubuntu\nVERSION_ID="22.04"\n# comment'])
+    monkeypatch.setattr(Path, "read_text", read)
+    assert platform.os_release() == {"ID": "ubuntu", "VERSION_ID": "22.04"}
+    read.side_effect = OSError
+    assert not platform.ubuntu()
+    read.side_effect = None
+    read.return_value = "ID=ubuntu"
+    assert platform.ubuntu({})
+
+
+def test_package_priority_and_commands(monkeypatch):
+    register = Mock()
+    run = Mock()
+    monkeypatch.setattr(packages, "item", register)
+    monkeypatch.setattr("subprocess.run", run)
+    monkeypatch.setattr("shutil.which", lambda name: name == "alias")
+    monkeypatch.setattr(platform, "macos", lambda: True)
+    monkeypatch.setattr(platform, "ubuntu", lambda: False)
+    packages.package(
+        "CLI",
+        "tool,alias",
+        brew="tool",
+        cargo="tool",
+        apt="tool",
+        uv="--with=dep tool",
+        cask="app",
+        mise=Mock(),
+        npm=Mock(),
+    )
+    options = register.call_args[1]
+    assert options.pop("done")
+    assert list(options) == ["key_prefix", "cargo", "uv", "npm", "mise", "brew", "cask"]
+    run.assert_not_called()
+    options["uv"]()
+    run.assert_called_once_with(
+        ("uv", "tool", "install", "--with=dep", "tool"), check=True
+    )
+    options["cask"]()
+    run.assert_called_with(("brew", "install", "--cask", "--", "app"), check=True)
+    monkeypatch.setattr(platform, "macos", lambda: False)
+    monkeypatch.setattr(platform, "ubuntu", lambda: True)
+    packages.package("CLI", "tool", brew="tool", apt="tool", cask="app")
+    options = register.call_args[1]
+    assert not options["done"]
+    assert list(options) == ["key_prefix", "done", "apt"]
+    options["apt"]()
+    run.assert_called_with(
+        ("sudo", "apt-get", "install", "-y", "--", "tool"), check=True
+    )
+
+
+@pytest.fixture
+def catalog(tmp_path, monkeypatch):
+    actions = {}
+
+    def capture(section, label, **options):
+        actions[label] = options
+
+    monkeypatch.setattr(files, "item", capture)
+    source = tmp_path / "source"
+    source.write_text("sample")
+    return files.Files(tmp_path, tmp_path), actions, source
+
+
+def test_directories_and_links(catalog):
+    plan, actions, source = catalog
+    root = source.parent
+    plan.directory("Config", "dir", 0o700)
+    plan.directory("Config", "dir/child")
+    plan.link("Config", source, "dir/link")
+    plan.hardlink("Config", "source", "hard")
+    plan.directory("Config", "source")
+    assert set(actions) == {"dir", "dir/child", "dir/link", "hard"}
+    actions["dir/child"]["mkdir"]()
+    actions["dir/link"]["link"]()
+    assert not (root / "dir").exists()
+    actions["dir"]["mkdir"]()
+    assert (root / "dir").stat().st_mode & 0o777 == 0o700
+    for _ in range(2):
+        actions["dir/link"]["link"]()
+        actions["hard"]["hardlink"]()
+    assert (root / "dir/link").is_symlink()
+    assert (root / "hard").samefile(source)
+    plan.link("Config", source, "dir/link")
+    plan.hardlink("Config", source, "hard")
+    assert actions["dir/link"]["done"] and actions["hard"]["done"]
+    (root / "wrong").symlink_to("missing")
+    plan.link("Config", source, "wrong")
+    plan.hardlink("Config", source, "dir")
+    assert "wrong" not in actions and actions["dir"]["done"] is False
+
+
+def test_link_conflicts_and_rollback(catalog):
+    plan, actions, source = catalog
+    target = source.parent / "target"
+    target.write_text("original")
+    plan.link("Config", source, "target")
+    with pytest.raises(FileNotFoundError):
+        files.replace_link(source.parent / "missing", target)
+    assert target.read_text() == "original"
+    actions["target"]["backup_and_link"]()
+    assert target.samefile(source)
+    assert target.with_name("target.bak").read_text() == "original"
+    with pytest.raises(FileExistsError):
+        files.replace_link(source, target)
+    target.unlink()
+    target.mkdir()
+    plan.link("Config", source, "target")
+    with pytest.raises(FileNotFoundError):
+        files.replace_empty_dir(source.parent / "missing", target)
+    assert target.is_dir()
+    actions["target"]["replace_empty_dir"]()
+    assert target.is_symlink()
+
+
+def test_copy_sample(catalog, monkeypatch):
+    plan, actions, source = catalog
+    target = source.parent / "dir/config"
+    plan.copy_sample("Config", source, "dir/config", private=True)
+    copy = actions["dir/config"]["copy"]
+    copy()
+    assert not target.exists()
+    actions["dir"]["mkdir"]()
+    copy()
+    assert target.stat().st_mode & 0o777 == 0o600
+    assert target.read_text() == "sample"
+    plan.copy_sample("Config", source, "dir/config")
+    options = actions["dir/config"]
+    assert options["done"]
+    options["append"]()
+    assert target.read_text() == "samplesample"
+    options["replace"]()
+    assert target.read_text() == "sample"
+    run = Mock(side_effect=[subprocess.CompletedProcess([], code) for code in (1, 2)])
+    monkeypatch.setattr("subprocess.run", run)
+    options["diff"]()
+    with pytest.raises(subprocess.CalledProcessError):
+        options["diff"]()
+    target.unlink()
+    target.symlink_to(source)
+    actions.clear()
+    plan.copy_sample("Config", source, "dir/config")
+    assert not actions
+
+
+def test_file_edits(tmp_path):
+    path = tmp_path / "dir/config"
+    files.append_once(path, "skipped")
+    assert not path.exists()
+    path.parent.mkdir()
+    files.append_once(path, "one")
+    path.write_text("one")
+    files.append_once(path, "two")
+    files.append_once(path, "two")
+    assert path.read_text() == "one\ntwo\n"
+    path.write_text("marker")
+    files.inject(path, "marker", "after")
+    files.inject(path, "marker", "after")
+    files.inject(path, "marker", "before", before=True)
+    assert path.read_text() == "before\nmarker\nafter\n"
+    with pytest.raises(ValueError, match="Missing"):
+        files.inject(path, "unknown", "other")

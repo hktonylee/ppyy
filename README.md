@@ -10,20 +10,15 @@ Save as `install.py` and run `python install.py`. This example prints each step.
 
 ```python
 import os
-import sys
 from shutil import which
 
 from ppyy import predicate, when, need_first, done_when, execute_interactively
+from ppyy.platform import macos
 
 
 @predicate
 def unix(ctx):
     return os.name == "posix"
-
-
-@predicate
-def macos(ctx):
-    return sys.platform == "darwin"
 
 
 @when(enabled_any=[unix, macos])
@@ -70,6 +65,48 @@ def install_ipython(ctx):
 if __name__ == "__main__":
     execute_interactively()
 ```
+
+## Installer helpers
+
+Use `item` for a row of zero-argument actions. The picker adds **skip** first.
+Section **On** uses the first action for pending rows. Use stable, unique
+section and label pairs so saved choices survive changes to the menu.
+
+```python
+from pathlib import Path
+from shutil import which
+
+from ppyy import command, execute_interactively, item
+from ppyy.files import Files
+from ppyy.packages import package
+
+files = Files(Path(__file__).resolve().parent, Path.home())
+
+item("Tools/Python", "ipython", done=which("ipython") is not None,
+     uv=command("uv", "tool", "install", "ipython"))
+package("Tools/CLI", "rg", cargo="ripgrep", brew="ripgrep", apt="ripgrep")
+files.directory("Shell", ".config/shell")
+files.link("Shell", "aliases", ".config/shell/aliases")
+files.copy_sample("Shell", "profile.sample", ".profile", private=True)
+
+execute_interactively()
+```
+
+- `item` accepts a boolean `done` snapshot. Omit it for unknown status.
+  Rows with no actions are omitted.
+- `package` checks the executable name on PATH. Separate aliases with commas.
+  Cargo, uv and custom npm actions come before other custom actions, then
+  Ubuntu apt or macOS Homebrew and casks. Pass custom actions as callables.
+- `ppyy.platform` provides `macos`, `linux`, `ubuntu` and `wsl`. Call them directly
+  or pass them to `@when`. Use `os_release()` for Linux ID and VERSION_ID.
+- `Files(root, home)` resolves sources under `root` and destinations under
+  `home`. You can also import `directory`, `link`, `hardlink` and `copy_sample`
+  from `ppyy.files` for the default working directory and home directory.
+  Each registers choices. Skipping a required directory leaves its children
+  untouched. A conflicting regular file can be backed up as `.bak` before
+  linking. Existing samples offer diff, replace, append, edit and patch.
+- `append_once` and `inject` edit files immediately. Wrap them in a callable
+  when offering them as picker actions.
 
 ## How choices work
 

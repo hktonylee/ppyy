@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 from ._decisions import decision_path, save
+from ._items import item
 from ._picker import Row, pick
 
 __all__ = [
@@ -19,6 +20,7 @@ __all__ = [
     "done_when",
     "execute",
     "execute_interactively",
+    "item",
     "need_first",
     "predicate",
     "run",
