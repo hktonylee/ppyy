@@ -251,13 +251,18 @@ def execute_interactively(ctx: Context | None = None) -> None:
             rows: list[Row] = []
             headers: dict[str, Row] = {}
             inline: set[Task] = set()
+            hidden = 0
             for task, depth in visible:
-                if task in inline:
+                if depth == 0:
+                    hidden = 0
+                if task in inline and task not in choices:
+                    hidden += 1
                     continue
-                row = Row("  " * depth + task.__name__)
+                row = Row("  " * (depth - hidden) + task.__name__)
                 if task in choices:
                     options, row.selected = choices[task]
                     row.options = tuple(option.__name__ for option in options)
+                    inline.add(options[row.selected])
                     rule = _rules[task]
                     if rule.section and options[0] is rule.alternatives[0]:
                         name = rule.section
@@ -267,9 +272,6 @@ def execute_interactively(ctx: Context | None = None) -> None:
                             rows.append(headers[name])
                             targets.append(name)
                         groups[name].append(task)
-                        # Plain action leaves already appear in the option column.
-                        if options[row.selected] not in _rules:
-                            inline.add(options[row.selected])
                         row.label = "  " + row.label
                 rows.append(row)
                 targets.append(task)

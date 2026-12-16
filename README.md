@@ -81,14 +81,14 @@ if __name__ == "__main__":
 3. After all decisions, ppyy runs dependencies before their parents. Shared
    dependencies run once per execution. Exceptions stop execution. No other installer runs as a fallback.
 
-In a terminal, review the full plan before starting. Each task takes one line.
-Indentation shows dependencies. Brackets mark the selected option.
+In a terminal, review the full plan before starting. Brackets mark the selected
+option. Its prerequisites appear below. A selected option gets its own row
+only if it has another choice to make.
 
 ```text
 > install_ipython  [install_ipython_uv]  install_ipython_pip
-    install_ipython_uv
-      install_uv
-        install_uv_macos
+    install_uv
+      install_uv_macos
 
 Enter Run   q Quit   ↑↓ Move   ←→ Choose
 ```

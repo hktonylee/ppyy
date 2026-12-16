@@ -53,7 +53,8 @@ def test_tree_edit_quit_resume_and_run(terminal):
     terminal.getch.side_effect = [curses.KEY_RESIZE, curses.KEY_UP, curses.KEY_ENTER]
     execute_interactively()
     lines = [call.args[2] for call in terminal.addstr.call_args_list[:3]]
-    assert lines == ["> app   pip  [uv]", "    uv  brew  [shell]", "      shell"]
+    assert lines[:2] == ["> app   pip  [uv]", "    uv  brew  [shell]"]
+    assert lines[2].startswith("Enter Run")
     assert calls == ["shell", "uv", "app"]
     assert not ppyy.decision_path().exists()
 
@@ -156,3 +157,27 @@ def test_section_omits_unavailable_off_option(terminal):
     terminal.getch.side_effect = [ord("q")]
     execute_interactively()
     assert "Tools" not in terminal.addstr.call_args_list[0].args[2]
+
+
+def test_selected_action_hidden_but_prerequisite_visible(terminal):
+    calls = []
+
+    def setup(ctx):
+        calls.append("setup")
+
+    @need_first(setup)
+    def brew(ctx):
+        calls.append("brew")
+
+    def cargo(ctx):
+        pytest.fail()
+
+    @need_first(brew, cargo, ask=True)
+    def just(ctx):
+        calls.append("just")
+
+    terminal.getch.side_effect = [10]
+    execute_interactively()
+    lines = [call.args[2] for call in terminal.addstr.call_args_list]
+    assert lines[:-1] == ["> just  [brew]  cargo", "    setup"]
+    assert calls == ["setup", "brew", "just"]
