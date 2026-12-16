@@ -12,6 +12,22 @@ def isolated_tasks(monkeypatch, tmp_path):
     monkeypatch.setattr(ppyy, "_rules", {})
 
 
+def test_when_guards_registration_at_call_time(monkeypatch):
+    from ppyy.platform import macos
+
+    @when(enabled=macos)
+    def tools():
+        ppyy.item("Basic", "brew", install=lambda: None)
+
+    assert tools.__name__ == "tools"
+    monkeypatch.setattr("sys.platform", "linux")
+    tools()
+    assert not ppyy._rules
+    monkeypatch.setattr("sys.platform", "darwin")
+    tools()
+    assert [task.__name__ for task in ppyy._rules] == ["brew"]
+
+
 @predicate
 def unix(ctx):
     return ctx["os"] in ("linux", "macos")
@@ -20,6 +36,50 @@ def unix(ctx):
 @predicate
 def macos(ctx):
     return ctx["os"] == "macos"
+
+
+@pytest.mark.parametrize(
+    "condition, expected",
+    [
+        ("enabled_any", ["linux", "macos"]),
+        ("enabled_all", ["macos"]),
+        ("disabled_any", ["other"]),
+        ("disabled_all", ["linux", "other"]),
+    ],
+)
+def test_when_groups(condition, expected):
+    calls = []
+
+    @when(**{condition: [unix, macos]})
+    def task(ctx):
+        calls.append(ctx["os"])
+
+    for system in ("linux", "macos", "other"):
+        execute_interactively({"os": system})
+    assert calls == expected
+
+
+def test_when_registration_combines_groups_and_respects_veto():
+    calls = []
+
+    def yes(ctx):
+        return True
+
+    def no(ctx):
+        return False
+
+    @when(enabled_all=[yes], enabled_any=[no, yes], disabled_all=[yes, no])
+    def allowed():
+        calls.append("allowed")
+
+    @when(enabled=yes, disabled_any=[no, yes])
+    def blocked():
+        pytest.fail()
+
+    allowed()
+    blocked()
+    assert calls == ["allowed"]
+    assert not ppyy._rules
 
 
 @pytest.mark.parametrize("platform", ["linux", "macos", "other"])

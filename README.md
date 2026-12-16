@@ -76,15 +76,23 @@ section and label pairs so saved choices survive changes to the menu.
 from pathlib import Path
 from shutil import which
 
-from ppyy import command, execute_interactively, item
+from ppyy import command, execute_interactively, item, when
 from ppyy.files import Files
 from ppyy.packages import package
+from ppyy.platform import macos
+
+
+@when(enabled=macos)
+def mac_tools():
+    package("Tools/CLI", "gsed", brew="gnu-sed")
+
 
 files = Files(Path(__file__).resolve().parent, Path.home())
 
 item("Tools/Python", "ipython", done=which("ipython") is not None,
      uv=command("uv", "tool", "install", "ipython"))
 package("Tools/CLI", "rg", cargo="ripgrep", brew="ripgrep", apt="ripgrep")
+mac_tools()
 files.directory("Shell", ".config/shell")
 files.link("Shell", "aliases", ".config/shell/aliases")
 files.copy_sample("Shell", "profile.sample", ".profile", private=True)
@@ -99,6 +107,9 @@ execute_interactively()
   Ubuntu apt or macOS Homebrew and casks. Pass custom actions as callables.
 - `ppyy.platform` provides `macos`, `linux`, `ubuntu` and `wsl`. Call them directly
   or pass them to `@when`. Use `os_release()` for Linux ID and VERSION_ID.
+- On a zero-argument registration function, `@when` checks conditions with an
+  empty context each time you call it. A failed check skips the entire body.
+  On a task taking `ctx`, the resolver checks conditions during planning.
 - `Files(root, home)` resolves sources under `root` and destinations under
   `home`. You can also import `directory`, `link`, `hardlink` and `copy_sample`
   from `ppyy.files` for the default working directory and home directory.
@@ -170,7 +181,11 @@ never schedule a reinstall by themselves.
 Terminals narrower than 30 columns omit the status column.
 
 Predicates should have no side effects. All supplied `when` conditions must pass.
-A true `disabled` vetoes the task. A nonempty `enabled_any` needs one match.
+Use `enabled` and `disabled` for single predicates. Each nonempty
+`enabled_any` group needs at least one match and `enabled_all` needs every
+match. A true `disabled`, any match in `disabled_any`, or every predicate
+matching in a nonempty `disabled_all` vetoes the function. Empty groups
+have no effect.
 Predicates and tasks share one dictionary, optionally supplied as `ctx`.
 
 For unattended use, import `execute` from `ppyy` and call `execute(install_ipython)`. This takes the first

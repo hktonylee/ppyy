@@ -1,14 +1,27 @@
 """Pick Paths, Yield Your Way."""
 
 import curses
+import inspect
 import os
 import subprocess
 import sys
 from contextlib import suppress
 from dataclasses import dataclass, field
-from functools import lru_cache, partial
+from functools import lru_cache, partial, wraps
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    List,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+    TypeVar,
+    Union,
+    cast,
+)
 
 from ._decisions import decision_path, load, save
 from ._items import item
@@ -29,6 +42,7 @@ __all__ = [
 Context = Dict[str, object]
 Predicate = Callable[[Context], bool]
 Task = Callable[[Context], None]
+_Function = TypeVar("_Function", bound=Callable[..., None])
 _Arg = Union[str, bytes, "os.PathLike[str]", "os.PathLike[bytes]"]
 
 
@@ -71,17 +85,32 @@ def when(
     enabled: Optional[Predicate] = None,
     disabled: Optional[Predicate] = None,
     enabled_any: Sequence[Predicate] = (),
-) -> Callable[[Task], Task]:
-    """Require all supplied conditions. A disabled match vetoes the task."""
+    enabled_all: Sequence[Predicate] = (),
+    disabled_any: Sequence[Predicate] = (),
+    disabled_all: Sequence[Predicate] = (),
+) -> Callable[[_Function], _Function]:
+    """Guard a zero-argument registration function or filter a task taking ctx."""
 
     def matches(ctx: Context) -> bool:
         return (
             (disabled is None or not disabled(ctx))
+            and not any(check(ctx) for check in disabled_any)
+            and not (disabled_all and all(check(ctx) for check in disabled_all))
             and (enabled is None or enabled(ctx))
             and (not enabled_any or any(check(ctx) for check in enabled_any))
+            and all(check(ctx) for check in enabled_all)
         )
 
-    def register(task: Task) -> Task:
+    def register(task: _Function) -> _Function:
+        if not inspect.signature(task).parameters:
+
+            @wraps(task)
+            def guarded() -> None:
+                if matches({}):
+                    task()
+
+            return cast(_Function, guarded)
+
         _rules.setdefault(task, _Rule()).conditions.append(matches)
         return task
 
