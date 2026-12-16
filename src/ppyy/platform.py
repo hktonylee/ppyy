@@ -12,7 +12,7 @@ def is_macos(ctx: Optional[Context] = None) -> bool:
     return sys.platform == "darwin"
 
 
-def linux(ctx: Optional[Context] = None) -> bool:
+def is_linux(ctx: Optional[Context] = None) -> bool:
     return sys.platform == "linux"
 
 
@@ -22,7 +22,7 @@ def is_wsl(ctx: Optional[Context] = None) -> bool:
 
 def os_release() -> Dict[str, str]:
     """Read the Linux distribution ID and version, including on Python 3.6."""
-    if not linux():
+    if not is_linux():
         return {}
     for path in (Path("/etc/os-release"), Path("/usr/lib/os-release")):
         try:

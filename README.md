@@ -105,7 +105,7 @@ execute_interactively()
 - `package` checks the executable name on PATH. Separate aliases with commas.
   Cargo, uv and custom npm actions come before other custom actions, then
   Ubuntu apt or macOS Homebrew and casks. Pass custom actions as callables.
-- `ppyy.platform` provides `is_macos`, `linux`, `is_ubuntu` and `is_wsl`. Call them directly
+- `ppyy.platform` provides `is_macos`, `is_linux`, `is_ubuntu` and `is_wsl`. Call them directly
   or pass them to `@when`. Use `os_release()` for Linux ID and VERSION_ID.
 - On a zero-argument registration function, `@when` checks conditions with an
   empty context each time you call it. A failed check skips the entire body.

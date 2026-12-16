@@ -64,12 +64,12 @@ def test_readable_state_round_trip(tmp_path):
 def test_platform(monkeypatch):
     monkeypatch.setattr("sys.platform", "darwin")
     assert platform.is_macos({})
-    assert not platform.linux()
+    assert not platform.is_linux()
     assert platform.os_release() == {}
     monkeypatch.setattr("sys.platform", "linux")
     monkeypatch.setattr("platform.release", lambda: "5.15-Microsoft-WSL2")
     assert platform.is_wsl({})
-    assert platform.linux({})
+    assert platform.is_linux({})
     read = Mock(side_effect=[OSError, 'ID=ubuntu\nVERSION_ID="22.04"\n# comment'])
     monkeypatch.setattr(Path, "read_text", read)
     assert platform.os_release() == {"ID": "ubuntu", "VERSION_ID": "22.04"}
