@@ -240,6 +240,7 @@ def execute_interactively(
 
     plan: List[Task] = []
     visible: List[Tuple[Task, int]] = []
+    reruns: Dict[Task, Task] = {}
 
     def build(selector: Choose) -> bool:
         plan.clear()
@@ -248,10 +249,9 @@ def execute_interactively(
         def visit(task: Task) -> bool:
             if task in planned:
                 return True
-            # Include completed tasks in the preview, never in the execution plan.
             visible.append((task, len(visible) - start))
             planned.add(task)
-            return task in satisfied
+            return task in satisfied and task not in reruns
 
         visible.clear()
         for root in roots:
@@ -265,7 +265,20 @@ def execute_interactively(
     if sys.stdin.isatty() and sys.stdout.isatty():
         choices: Dict[Task, Tuple[List[Task], int]] = {}
 
+        def skip(ctx: Context) -> None:
+            """Leave a completed task out of this run."""
+
+        @lru_cache(maxsize=None)
+        def rerun_options(task: Task) -> List[Task]:
+            rule = _rules[task]
+            if not all(check(ctx) for check in rule.conditions):
+                return []
+            actions = rule.alternatives[1:] if rule.section else rule.alternatives
+            return list(filter(eligible, actions))
+
         def preview(parent: Task, options: List[Task]) -> Task:
+            if parent in reruns:
+                return reruns[parent]
             key = _key(parent)
             selected = next(
                 (task for task in options if _key(task) == decisions.get(key)),
@@ -290,11 +303,16 @@ def execute_interactively(
             for task, depth in visible:
                 if depth == 0:
                     hidden = 0
+                rule = _rules.get(task, _Rule())
+                if task in satisfied and rule.ask:
+                    actions = rerun_options(task)
+                    if actions:
+                        options = [skip] + actions
+                        choices[task] = (options, options.index(reruns.get(task, skip)))
                 if task in inline and task not in choices:
                     hidden += 1
                     continue
                 row = Row("  " * (depth - hidden) + task.__name__)
-                rule = _rules.get(task, _Rule())
                 if rule.completion_checks:
                     row.status = "✓" if task in satisfied else "todo"
                 grouped = task in satisfied
@@ -302,7 +320,7 @@ def execute_interactively(
                     options, row.selected = choices[task]
                     row.options = tuple(option.__name__ for option in options)
                     inline.add(options[row.selected])
-                    grouped = options[0] is rule.alternatives[0]
+                    grouped = grouped or options[0] is rule.alternatives[0]
                 if rule.section and grouped:
                     name = rule.section
                     if name not in groups:
@@ -310,7 +328,7 @@ def execute_interactively(
                         headers[name] = Row(name, header=True)
                         rows.append(headers[name])
                         targets.append(name)
-                    if row.options:
+                    if row.options and (task not in satisfied or task in reruns):
                         groups[name].append(task)
                     row.label = "  " + row.label
                 rows.append(row)
@@ -328,16 +346,24 @@ def execute_interactively(
                     header.selected = int(True in states)
             return rows
 
+        def select(task: Task, option: Task) -> None:
+            if task not in satisfied:
+                decisions[_key(task)] = _key(option)
+            elif option is skip:
+                reruns.pop(task, None)
+            else:
+                reruns[task] = option
+
         def change(index: int, selection: int) -> None:
             target = targets[index]
             if isinstance(target, str):
                 for member in groups[target]:
                     options, current = choices[member]
                     selected = max(1, current) if selection else 0
-                    decisions[_key(member)] = _key(options[selected])
+                    select(member, options[selected])
             else:
                 options, _ = choices[target]
-                decisions[_key(target)] = _key(options[selection])
+                select(target, options[selection])
             save(path, decisions)
 
         if not curses.wrapper(pick, review, change):

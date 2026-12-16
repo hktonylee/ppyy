@@ -101,7 +101,9 @@ With `@done_when(check)`, a true result from `check(ctx)` marks the task as
 complete. Its prerequisites need no further work, and its parent can run.
 The status column shows the result at planning time. `✓` means complete,
 `todo` means the check returned false, and `?` means no check is defined.
-Completed rows are read-only. Section toggles affect only available choices.
+Completed `ask=True` rows default to **skip**. Pick an action on the row to
+rerun it once. Saved choices and section **On** never trigger a reinstall.
+Section **Off** also clears manually selected reruns.
 Terminals narrower than 30 columns omit the status column.
 
 Predicates should have no side effects. All supplied `when` conditions must pass.
