@@ -2,19 +2,24 @@
 
 import curses
 import json
+import os
+import subprocess
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from functools import cache
+from functools import cache, partial
+from typing import Any
 
 from ._decisions import decision_path, save
 from ._picker import Row, pick
 
 __all__ = [
+    "command",
     "execute",
     "execute_interactively",
     "need_first",
     "predicate",
+    "run",
     "skip_when",
     "when",
 ]
@@ -22,6 +27,17 @@ __all__ = [
 type Context = dict[str, object]
 type Predicate = Callable[[Context], bool]
 type Task = Callable[[Context], None]
+type _Arg = str | bytes | os.PathLike[str] | os.PathLike[bytes]
+
+
+def run(*args: _Arg, **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+    """Run a command immediately and raise on nonzero exit."""
+    return subprocess.run(args, check=True, **kwargs)
+
+
+def command(*args: _Arg) -> Callable[[], subprocess.CompletedProcess[Any]]:
+    """Return a zero-argument callable that runs the command when invoked."""
+    return partial(run, *args)
 
 
 @dataclass
