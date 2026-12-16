@@ -201,6 +201,22 @@ def test_option_text_stays_aligned(terminal, selected):
     assert f"[{rows[2].options[selected]}]" in lines[2]
 
 
+def test_section_gap_is_skipped_when_scrolling(terminal):
+    rows = [
+        Row("Basic", header=True),
+        Row("  tool", ("skip", "install")),
+        Row("Git", ("off", "on"), header=True),
+    ]
+    terminal.getmaxyx.return_value = (4, 80)
+    terminal.getch.side_effect = [curses.KEY_DOWN, curses.KEY_UP, ord("q")]
+    pick(terminal, lambda: rows, Mock())
+    lines = [
+        (call[0][0], call[0][2].split()[0]) for call in terminal.addstr.call_args_list
+    ]
+    assert lines[3:5] == [(0, "tool"), (2, ">")]
+    assert lines[6:8] == [(0, ">"), (2, "Git")]
+
+
 def test_section_toggle_controls_packages_and_files(terminal):
     calls = []
 

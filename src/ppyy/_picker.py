@@ -18,7 +18,15 @@ def _draw(screen: "curses.window", rows: List[Row], cursor: int, top: int) -> in
     height, width = screen.getmaxyx()
     screen.erase()
     count = max(1, height - 1)
-    top = max(0, cursor - count + 1, min(top, cursor, len(rows) - count))
+    # Scroll by screen line so section gaps never become cursor targets.
+    positions = []
+    gaps = 0
+    for i, row in enumerate(rows):
+        if row.header and i:
+            gaps += 1
+        positions.append(i + gaps)
+    current = positions[cursor]
+    top = max(0, current - count + 1, min(top, current, len(rows) + gaps - count))
     status_column = min(max(len(row.label) + 4 for row in rows), width // 2)
     show_status = width >= 30
     column = status_column + 6 if show_status else status_column
@@ -29,8 +37,11 @@ def _draw(screen: "curses.window", rows: List[Row], cursor: int, top: int) -> in
         for i, name in enumerate(row.options[:-1]):
             widths[i] = max(widths.get(i, 0), len(name) + 2)
 
-    for y, row in enumerate(rows[top : top + count]):
-        active = top + y == cursor
+    for position, row in zip(positions, rows):
+        y = position - top
+        if not 0 <= y < count:
+            continue
+        active = position == current
         style = curses.A_REVERSE if active else curses.A_NORMAL
         if row.header:
             style |= curses.A_BOLD
