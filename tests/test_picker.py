@@ -375,3 +375,55 @@ def test_completed_choice_respects_conditions(terminal):
     assert lines[0].split() == [">", "tool", "✓", "[skip]", "install"]
     assert lines[1].split() == ["disabled", "✓"]
     assert calls == ["install", "tool"]
+
+
+def test_nested_sections(terminal):
+    calls = []
+
+    def skip(ctx):
+        pass
+
+    def install(name):
+        return lambda ctx: calls.append(name)
+
+    @need_first(skip, install("first"), ask=True, section="Tools / Python / CLI")
+    def first(ctx):
+        pass
+
+    @need_first(skip, install("second"), ask=True, section="Tools/Rust")
+    def second(ctx):
+        pass
+
+    @need_first(skip, install("third"), ask=True, section="Tools/Python/CLI")
+    def third(ctx):
+        pass
+
+    @need_first(skip, install("fourth"), ask=True, section="Other/Python")
+    def fourth(ctx):
+        pass
+
+    terminal.getmaxyx.return_value = (14, 80)
+    terminal.getch.side_effect = [
+        curses.KEY_RIGHT,
+        curses.KEY_DOWN,
+        curses.KEY_LEFT,
+        10,
+    ]
+    execute_interactively()
+    assert calls == ["second"]
+    lines = [
+        (call[0][0], call[0][2]) for call in terminal.addstr.call_args_list[-11:-1]
+    ]
+    assert [y for y, _ in lines] == [0, 1, 2, 3, 4, 5, 6, 8, 9, 10]
+    assert "[mixed]" in lines[0][1]
+    assert lines[1][1].startswith(">   Python") and "[off]" in lines[1][1]
+    assert lines[2][1].startswith("      CLI") and "[off]" in lines[2][1]
+    assert lines[3][1].startswith("        first")
+    assert lines[4][1].startswith("        third")
+    assert lines[5][1].startswith("    Rust") and "[on]" in lines[5][1]
+    assert lines[8][1].startswith("    Python") and "[off]" in lines[8][1]
+
+
+def test_empty_section_component(terminal):
+    with pytest.raises(ValueError, match="Section names cannot be empty"):
+        need_first(lambda ctx: None, ask=True, section="Tools//Python")

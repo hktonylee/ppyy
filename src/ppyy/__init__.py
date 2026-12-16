@@ -105,9 +105,16 @@ def need_first(
     """Use the first runnable alternative or ask during interactive planning.
 
     For selectable section items, supply a no-op as the first alternative.
+    Separate nested section names with "/", e.g. "Tools/Python".
     """
     if not alternatives:
         raise ValueError("need_first requires at least one task")
+
+    if section:
+        parts = [part.strip() for part in section.split("/")]
+        if not all(parts):
+            raise ValueError("Section names cannot be empty")
+        section = "/".join(parts)
 
     def register(task: Task) -> Task:
         rule = _rules.setdefault(task, _Rule())
@@ -297,12 +304,15 @@ def execute_interactively(
             targets.clear()
             groups.clear()
             rows: List[Row] = []
-            headers: Dict[str, Row] = {}
+            children: Dict[str, List[Union[Task, str]]] = {"": []}
+            items: Dict[Union[Task, str], Row] = {}
+            section = ""
             inline: Set[Task] = set()
             hidden = 0
             for task, depth in visible:
                 if depth == 0:
                     hidden = 0
+                    section = ""
                 rule = _rules.get(task, _Rule())
                 if task in satisfied and rule.ask:
                     actions = rerun_options(task)
@@ -322,28 +332,42 @@ def execute_interactively(
                     inline.add(options[row.selected])
                     grouped = grouped or options[0] is rule.alternatives[0]
                 if rule.section and grouped:
-                    name = rule.section
-                    if name not in groups:
-                        groups[name] = []
-                        headers[name] = Row(name, header=True)
-                        rows.append(headers[name])
-                        targets.append(name)
-                    if row.options and (task not in satisfied or task in reruns):
-                        groups[name].append(task)
-                    row.label = "  " + row.label
-                rows.append(row)
-                targets.append(task)
+                    section = ""
+                    for part in rule.section.split("/"):
+                        name = f"{section}/{part}" if section else part
+                        if name not in groups:
+                            groups[name] = []
+                            children[section].append(name)
+                            children[name] = []
+                            items[name] = Row(part, header=True)
+                        if row.options and (task not in satisfied or task in reruns):
+                            groups[name].append(task)
+                        section = name
+                children[section].append(task)
+                items[task] = row
+
             for name, members in groups.items():
                 if not members:
                     continue
                 states = {choices[task][1] != 0 for task in members}
-                header = headers[name]
+                header = items[name]
                 header.options = ("off", "on")
                 if len(states) > 1:
                     header.options = ("off", "on", "mixed")
                     header.selected = 2
                 else:
                     header.selected = int(True in states)
+
+            def render(parent: str, indent: str) -> None:
+                for target in children[parent]:
+                    item = items[target]
+                    item.label = indent + item.label
+                    rows.append(item)
+                    targets.append(target)
+                    if isinstance(target, str):
+                        render(target, indent + "  ")
+
+            render("", "")
             return rows
 
         def select(task: Task, option: Task) -> None:

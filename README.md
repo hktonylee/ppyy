@@ -115,7 +115,7 @@ eligible path even for `ask=True` and ignores saved interactive answers.
 
 ## Section toggles
 
-Use the same `section` name for consecutive optional choices. Put a no-op
+Use the same `section` name to group optional choices. Put a no-op
 first and keep the parent empty. The selected alternative performs the work.
 
 ```python
@@ -131,6 +131,10 @@ def install_editor(ctx):
 def editor(ctx):
     pass
 ```
+
+Use `section="Tools/Python"` and `section="Tools/Rust"` to nest sections.
+Toggling **Tools** affects both branches. Toggling **Python** leaves **Rust**
+unchanged. Each header reflects all selectable items beneath it.
 
 On a terminal section row, **Right** enables every available item, keeping
 existing selections and choosing the first action for skipped items.

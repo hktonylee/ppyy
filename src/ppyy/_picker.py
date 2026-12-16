@@ -22,7 +22,7 @@ def _draw(screen: "curses.window", rows: List[Row], cursor: int, top: int) -> in
     positions = []
     gaps = 0
     for i, row in enumerate(rows):
-        if row.header and i:
+        if row.header and i and not row.label.startswith(" "):
             gaps += 1
         positions.append(i + gaps)
     current = positions[cursor]
