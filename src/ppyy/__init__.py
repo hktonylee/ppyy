@@ -7,7 +7,14 @@ from functools import cache
 
 from ._decisions import decision_path, save
 
-__all__ = ["execute", "execute_interactively", "need_first", "predicate", "when"]
+__all__ = [
+    "execute",
+    "execute_interactively",
+    "need_first",
+    "predicate",
+    "skip_when",
+    "when",
+]
 
 type Context = dict[str, object]
 type Predicate = Callable[[Context], bool]
@@ -18,6 +25,7 @@ type Task = Callable[[Context], None]
 class _Rule:
     conditions: list[Predicate] = field(default_factory=list)
     alternatives: tuple[Task, ...] = ()
+    skip: list[Predicate] = field(default_factory=list)
     ask: bool = False
 
 
@@ -25,7 +33,7 @@ _rules: dict[Task, _Rule] = {}
 
 
 def predicate(check: Predicate) -> Predicate:
-    """Mark a boolean check without registering it as a menu task."""
+    """Mark a boolean check without registering it as a task."""
     return check
 
 
@@ -51,6 +59,16 @@ def when(
     return register
 
 
+def skip_when(done: Predicate) -> Callable[[Task], Task]:
+    """Treat this task and its prerequisites as satisfied when done is true."""
+
+    def register(task: Task) -> Task:
+        _rules.setdefault(task, _Rule()).skip.append(done)
+        return task
+
+    return register
+
+
 def need_first(*alternatives: Task, ask: bool = False) -> Callable[[Task], Task]:
     """Use the first runnable alternative or ask during interactive planning."""
     if not alternatives:
@@ -67,7 +85,8 @@ def need_first(*alternatives: Task, ask: bool = False) -> Callable[[Task], Task]
     return register
 
 
-def _eligibility(ctx: Context) -> Callable[[Task], bool]:
+def _eligibility(ctx: Context) -> tuple[Callable[[Task], bool], set[Task]]:
+    satisfied: set[Task] = set()
     visiting: set[Task] = set()
 
     @cache
@@ -75,6 +94,9 @@ def _eligibility(ctx: Context) -> Callable[[Task], bool]:
         if task in visiting:
             raise ValueError(f"Dependency cycle at {task.__name__}")
         rule = _rules.get(task, _Rule())
+        if any(done(ctx) for done in rule.skip):
+            satisfied.add(task)
+            return True
         visiting.add(task)
         try:
             return all(check(ctx) for check in rule.conditions) and (
@@ -83,7 +105,7 @@ def _eligibility(ctx: Context) -> Callable[[Task], bool]:
         finally:
             visiting.remove(task)
 
-    return eligible
+    return eligible, satisfied
 
 
 def _key(task: Task) -> str:
@@ -110,21 +132,27 @@ type Choose = Callable[[Task, list[Task]], Task | None]
 
 
 def _plan(
-    task: Task, eligible: Callable[[Task], bool], choose: Choose | None = None
-) -> list[Task]:
-    chain = [task]
-    while (rule := _rules.get(task)) and rule.alternatives:
+    task: Task,
+    eligible: Callable[[Task], bool],
+    satisfied: set[Task],
+    choose: Choose | None = None,
+) -> list[Task] | None:
+    chain: list[Task] = []
+    while task not in satisfied:
+        chain.append(task)
+        rule = _rules.get(task)
+        if not rule or not rule.alternatives:
+            break
         if rule.ask and choose:
             options = list(filter(eligible, rule.alternatives))
             selected = choose(task, options) if len(options) > 1 else options[0]
             if selected is None:
-                return []
+                return None
         else:
             selected = next(filter(eligible, rule.alternatives))
         if selected in chain:
             raise ValueError(f"Dependency cycle at {selected.__name__}")
         task = selected
-        chain.append(task)
     return chain[::-1]
 
 
@@ -132,10 +160,10 @@ def execute(task: Task, ctx: Context | None = None) -> None:
     """Run the first eligible path without prompting."""
     if ctx is None:
         ctx = {}
-    eligible = _eligibility(ctx)
+    eligible, satisfied = _eligibility(ctx)
     if not eligible(task):
         raise ValueError(f"No eligible path for {task.__name__}")
-    for step in _plan(task, eligible):
+    for step in _plan(task, eligible, satisfied) or ():
         step(ctx)
 
 
@@ -143,7 +171,7 @@ def execute_interactively(ctx: Context | None = None) -> None:
     """Collect choices before running any step. Resume interrupted decisions."""
     if ctx is None:
         ctx = {}
-    eligible = _eligibility(ctx)
+    eligible, satisfied = _eligibility(ctx)
     dependencies = {dep for rule in _rules.values() for dep in rule.alternatives}
     roots = [task for task in _rules if task not in dependencies and eligible(task)]
     if not roots:
@@ -153,26 +181,26 @@ def execute_interactively(ctx: Context | None = None) -> None:
     path = decision_path()
     decisions: dict[str, str] = json.loads(path.read_text()) if path.exists() else {}
 
-    def select(key: str, label: str, options: list[Task]) -> Task | None:
+    def choose(parent: Task, options: list[Task]) -> Task | None:
+        key = _key(parent)
         for option in options:
             if decisions.get(key) == _key(option):
-                print(f"Resuming {option.__name__}")
+                print(f"Resuming {parent.__name__} with {option.__name__}")
                 return option
-        selected = _prompt(label, options)
+        selected = _prompt(f"Choose for {parent.__name__}", options)
         if selected:
             decisions[key] = _key(selected)
             save(path, decisions)
         return selected
 
-    def choose(parent: Task, options: list[Task]) -> Task | None:
-        return select(_key(parent), f"Choose for {parent.__name__}", options)
+    plan: list[Task] = []
+    for root in roots:
+        steps = _plan(root, eligible, satisfied, choose)
+        if steps is None:
+            return
+        plan.extend(steps)
+        satisfied.update(steps)
 
-    root = select("root", "Select task", roots)
-    if root is None:
-        return
-    plan = _plan(root, eligible, choose)
-    if not plan:
-        return
     for step in plan:
         step(ctx)
-    path.unlink()
+    path.unlink(missing_ok=True)

@@ -100,38 +100,55 @@ def test_invalid_rules():
         execute(app)
 
 
-def test_menu(capsys):
+def test_plan_all_roots_before_running_shared_dependency(capsys):
+    calls = []
+
     @when(enabled=macos)
     def hidden(ctx):
         pytest.fail()
 
     @when()
     def first(ctx):
+        calls.append("first")
+
+    def fallback(ctx):
         pytest.fail()
 
     @when(enabled_any=[macos, unix])
     def dependency(ctx):
-        ctx["installed"] = True
+        calls.append("dependency")
 
-    @need_first(dependency)
+    @need_first(fallback, dependency, ask=True)
+    def shared(ctx):
+        calls.append("shared")
+
+    @need_first(shared)
     def second(ctx):
-        assert ctx["installed"]
-        ctx["done"] = True
+        calls.append("second")
 
-    state = {"os": "linux"}
-    with patch("builtins.input", side_effect=["bad", "0", "3", " 2 "]):
-        execute_interactively(state)
-    assert state["done"]
+    @need_first(shared)
+    def third(ctx):
+        calls.append("third")
+
+    answers = iter(["bad", "0", "3", " 2 "])
+
+    def answer(prompt):
+        assert not calls
+        return next(answers)
+
+    with patch("builtins.input", side_effect=answer):
+        execute_interactively({"os": "linux"})
+    assert calls == ["first", "dependency", "shared", "second", "third"]
     assert capsys.readouterr().out.splitlines() == [
-        "1. first",
-        "2. second",
+        "1. fallback",
+        "2. dependency",
         *(["Enter a listed number."] * 3),
     ]
 
 
 @pytest.mark.parametrize("answer", ["", EOFError()])
 def test_cancel(answer):
-    @when()
+    @need_first(lambda ctx: None, lambda ctx: None, ask=True)
     def task(ctx):
         pytest.fail()
 
@@ -139,7 +156,7 @@ def test_cancel(answer):
         execute_interactively()
 
 
-def test_empty_menu(capsys):
+def test_no_roots(capsys):
     execute_interactively()
     assert capsys.readouterr().out == "No eligible tasks.\n"
 
@@ -163,7 +180,7 @@ def test_interrupted_planning_and_execution():
         if ctx.get("stop"):
             raise KeyboardInterrupt
 
-    with patch("builtins.input", side_effect=["1", "2", ""]):
+    with patch("builtins.input", side_effect=["2", ""]):
         execute_interactively()
     assert calls == []
 
@@ -193,7 +210,7 @@ def test_recheck_before_resume():
         calls.append("app")
 
     with (
-        patch("builtins.input", side_effect=["1", "1"]),
+        patch("builtins.input", side_effect=["1"]),
         pytest.raises(KeyboardInterrupt),
     ):
         execute_interactively({"os": "macos"})
@@ -221,7 +238,7 @@ def test_cycle_in_optional_path():
         pytest.fail()
 
     with (
-        patch("builtins.input", side_effect=["1", "2"]),
+        patch("builtins.input", side_effect=["2"]),
         pytest.raises(ValueError, match="cycle"),
     ):
         execute_interactively()
@@ -231,3 +248,68 @@ def test_private_directory():
     ppyy.decision_path().parent.chmod(0o755)
     with pytest.raises(PermissionError):
         ppyy.decision_path()
+
+
+def test_skip_satisfies_dependency_on_restart():
+    calls = []
+
+    @predicate
+    def installed(ctx):
+        return ctx.get("installed", False)
+
+    def first(ctx):
+        calls.append("first")
+
+    def second(ctx):
+        pytest.fail()
+
+    @ppyy.skip_when(installed)
+    @need_first(first, second, ask=True)
+    def install(ctx):
+        calls.append("install")
+        ctx["installed"] = True
+        raise KeyboardInterrupt
+
+    @need_first(install, second)
+    def app(ctx):
+        calls.append("app")
+
+    state = {}
+    with (
+        patch("builtins.input", side_effect=["1"]),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        execute_interactively(state)
+    with patch("builtins.input", side_effect=AssertionError):
+        execute_interactively(state)
+    assert calls == ["first", "install", "app"]
+
+
+def test_skip_root():
+    @ppyy.skip_when(lambda ctx: True)
+    def app(ctx):
+        pytest.fail()
+
+    execute(app)
+    with patch("builtins.input", side_effect=AssertionError):
+        execute_interactively()
+    assert not ppyy.decision_path().exists()
+
+
+def test_later_choice_already_satisfied():
+    calls = []
+
+    def first(ctx):
+        pytest.fail()
+
+    @ppyy.skip_when(lambda ctx: True)
+    def already_done(ctx):
+        pytest.fail()
+
+    @need_first(first, already_done, ask=True)
+    def parent(ctx):
+        calls.append("parent")
+
+    with patch("builtins.input", side_effect=["2"]):
+        execute_interactively()
+    assert calls == ["parent"]

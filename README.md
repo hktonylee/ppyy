@@ -11,8 +11,9 @@ Save as `install.py` and run `python install.py`. This example prints each step.
 ```python
 import os
 import sys
+from shutil import which
 
-from ppyy import predicate, when, need_first, execute_interactively
+from ppyy import predicate, when, need_first, skip_when, execute_interactively
 
 
 @predicate
@@ -55,6 +56,12 @@ def install_ipython_pip(ctx):
     print("Install IPython with pip")
 
 
+@predicate
+def install_ipython_done(ctx):
+    return which("ipython") is not None
+
+
+@skip_when(install_ipython_done)
 @need_first(install_ipython_uv, install_ipython_pip, ask=True)
 def install_ipython(ctx):
     print("IPython ready")
@@ -66,20 +73,24 @@ if __name__ == "__main__":
 
 ## How choices work
 
-1. Pick one eligible top-level task by number. Tasks referenced by
-   `need_first` appear only as dependencies. Use `@when()` for an unconditional task.
+1. ppyy plans all eligible top-level tasks in registration order. Tasks
+   referenced by `need_first` run only as dependencies. Use `@when()` for an unconditional task.
 2. For each `need_first`, ppyy checks alternatives in order, including their
    prerequisites. The first runnable path wins by default. With `ask=True`,
    choose between runnable alternatives when more than one remains.
    Press Enter to stop planning without running any tasks.
-3. After all decisions, ppyy runs the deepest dependency first and the selected
-   task last. Exceptions stop execution. No other installer runs as a fallback.
+3. After all decisions, ppyy runs dependencies before their parents. Shared
+   dependencies run once per execution. Exceptions stop execution. No other installer runs as a fallback.
+
+When `@skip_when(done)` returns true, ppyy treats the task as satisfied and skips
+its entire dependency path. If IPython is already on PATH, this example exits
+without prompting. Skip checks run before eligibility checks.
 
 Predicates should have no side effects. All supplied `when` conditions must pass.
 A true `disabled` vetoes the task. A nonempty `enabled_any` needs one match.
 Predicates and tasks share one dictionary, optionally supplied as `ctx`.
 
-For unattended use, call `ppyy.execute(install_ipython)`. This takes the first
+For unattended use, import `execute` from `ppyy` and call `execute(install_ipython)`. This takes the first
 eligible path even for `ask=True` and ignores saved interactive answers.
 
 ## Interrupted runs
