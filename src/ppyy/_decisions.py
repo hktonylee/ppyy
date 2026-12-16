@@ -20,9 +20,10 @@ def decision_path() -> Path:
 
 def save(path: Path, decisions: dict[str, str]) -> None:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        mode="w", dir=path.parent, delete_on_close=False
-    ) as output:
-        json.dump(decisions, output)
-        output.close()
-        os.replace(output.name, path)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as output:
+        try:
+            json.dump(decisions, output)
+            output.close()
+            os.replace(output.name, path)
+        finally:
+            Path(output.name).unlink(missing_ok=True)

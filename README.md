@@ -2,7 +2,7 @@
 
 **Pick Paths, Yield Your Way.** An interactive, programmable dependency resolver for Unix.
 
-Requires Python 3.13+. Install from this checkout with `python -m pip install .`.
+Requires Python 3.10+. Install from this checkout with `python -m pip install .`.
 
 ## Try it
 

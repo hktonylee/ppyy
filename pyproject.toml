@@ -3,7 +3,7 @@ name = "ppyy"
 dynamic = ["version"]
 description = "Pick Paths, Yield Your Way. An interactive, programmable dependency resolver for Unix."
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.10"
 authors = [{ name = "Tony Lee", email = "iamtonylee@gmail.com" }]
 
 [project.optional-dependencies]

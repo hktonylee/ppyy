@@ -353,3 +353,15 @@ def test_persistent_choices_require_confirmation_on_reuse(tmp_path):
             execute_interactively(state_path=path)
     assert calls == ["second", "second"]
     assert path.exists()
+
+
+def test_failed_save_preserves_previous_state(tmp_path):
+    path = tmp_path / "choices"
+    path.write_text("{}")
+    with (
+        patch("ppyy._decisions.os.replace", side_effect=OSError),
+        pytest.raises(OSError),
+    ):
+        ppyy.save(path, {"tool": "brew"})
+    assert path.read_text() == "{}"
+    assert list(tmp_path.iterdir()) == [path]

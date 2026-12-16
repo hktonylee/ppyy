@@ -9,7 +9,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import cache, partial
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeAlias
 
 from ._decisions import decision_path, save
 from ._picker import Row, pick
@@ -25,10 +25,10 @@ __all__ = [
     "when",
 ]
 
-type Context = dict[str, object]
-type Predicate = Callable[[Context], bool]
-type Task = Callable[[Context], None]
-type _Arg = str | bytes | os.PathLike[str] | os.PathLike[bytes]
+Context: TypeAlias = dict[str, object]
+Predicate: TypeAlias = Callable[[Context], bool]
+Task: TypeAlias = Callable[[Context], None]
+_Arg: TypeAlias = str | bytes | os.PathLike[str] | os.PathLike[bytes]
 
 
 def run(*args: _Arg, **kwargs: Any) -> subprocess.CompletedProcess[Any]:
@@ -161,7 +161,7 @@ def _prompt(label: str, options: list[Task]) -> Task | None:
         print("Enter a listed number.")
 
 
-type Choose = Callable[[Task, list[Task]], Task | None]
+Choose: TypeAlias = Callable[[Task, list[Task]], Task | None]
 
 
 def _plan(
