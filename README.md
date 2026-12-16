@@ -145,10 +145,41 @@ targets. Other symlinks and directories are left alone. For an existing
 regular file, `backup_<name>` keeps the original as `.bak` and refuses to
 overwrite an existing backup.
 
+## Required tasks
+
+Use `@setup(need_all=[a, b])` when both prerequisites must run before a task.
+Use `@need_first(a, b)` when either one is enough.
+
+```python
+from ppyy import execute_interactively, setup
+
+
+def install_python(ctx):
+    print("Install Python")
+
+
+def install_git(ctx):
+    print("Install Git")
+
+
+@setup(need_all=[install_python, install_git])
+def configure_project(ctx):
+    print("Configure project")
+
+
+execute_interactively()
+```
+
+ppyy visits prerequisites in list order and runs shared tasks once. An
+unavailable prerequisite makes the parent ineligible. A prerequisite
+marked complete by `@done_when` already satisfies the requirement.
+If a task also has `@need_first`, its required tasks run before the selected
+alternative.
+
 ## How choices work
 
 1. ppyy plans all eligible top-level tasks in registration order. Tasks
-   referenced by `need_first` run only as dependencies. Use `@when()` for an unconditional task.
+   referenced by `need_all` or `need_first` run only as dependencies. Use `@when()` for an unconditional task.
 2. For each `need_first`, ppyy checks alternatives in order, including their
    prerequisites. The first runnable path wins by default. With `ask=True`,
    choose between runnable alternatives when more than one remains.

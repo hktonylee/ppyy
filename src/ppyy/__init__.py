@@ -37,6 +37,7 @@ __all__ = [
     "need_first",
     "predicate",
     "run",
+    "setup",
     "when",
 ]
 
@@ -69,6 +70,7 @@ def command(*args: _Arg) -> Callable[[], "subprocess.CompletedProcess[Any]"]:
 @dataclass
 class _Rule:
     conditions: List[Predicate] = field(default_factory=list)
+    required: Tuple[Task, ...] = ()
     alternatives: Tuple[Task, ...] = ()
     completion_checks: List[Predicate] = field(default_factory=list)
     ask: bool = False
@@ -138,6 +140,16 @@ def done_when(done: Predicate) -> Callable[[Task], Task]:
     return register
 
 
+def setup(*, need_all: Sequence[Task] = ()) -> Callable[[Task], Task]:
+    """Require every listed task, in order, before running the decorated task."""
+
+    def register(task: Task) -> Task:
+        _rules.setdefault(task, _Rule()).required += tuple(need_all)
+        return task
+
+    return register
+
+
 def need_first(
     *alternatives: Task,
     ask: bool = False,
@@ -183,8 +195,10 @@ def _eligibility(ctx: Context) -> Tuple[Callable[[Task], bool], Set[Task]]:
             return True
         visiting.add(task)
         try:
-            return all(check(ctx) for check in rule.conditions) and (
-                not rule.alternatives or any(map(eligible, rule.alternatives))
+            return (
+                all(check(ctx) for check in rule.conditions)
+                and all(map(eligible, rule.required))
+                and (not rule.alternatives or any(map(eligible, rule.alternatives)))
             )
         finally:
             visiting.remove(task)
@@ -218,28 +232,47 @@ Choose = Callable[[Task, List[Task]], Optional[Task]]
 
 
 def _plan(
-    task: Task,
+    roots: Sequence[Task],
     eligible: Callable[[Task], bool],
-    satisfied: Callable[[Task], bool],
+    finished: Callable[[Task], bool],
     choose: Optional[Choose] = None,
+    visible: Optional[List[Tuple[Task, int]]] = None,
 ) -> Optional[List[Task]]:
-    chain: List[Task] = []
-    while not satisfied(task):
-        chain.append(task)
-        rule = _rules.get(task)
-        if not rule or not rule.alternatives:
-            break
-        if rule.ask and choose:
-            options = list(filter(eligible, rule.alternatives))
-            selected = choose(task, options) if len(options) > 1 else options[0]
-            if selected is None:
-                return None
-        else:
-            selected = next(filter(eligible, rule.alternatives))
-        if selected in chain:
-            raise ValueError(f"Dependency cycle at {selected.__name__}")
-        task = selected
-    return chain[::-1]
+    steps: List[Task] = []
+    planned: Set[Task] = set()
+    active: Set[Task] = set()
+
+    def visit(task: Task, depth: int) -> bool:
+        if task in active:
+            raise ValueError(f"Dependency cycle at {task.__name__}")
+        if task in planned:
+            return True
+        planned.add(task)
+        if visible is not None:
+            visible.append((task, depth))
+        if finished(task):
+            return True
+
+        active.add(task)
+        rule = _rules.get(task, _Rule())
+        for dependency in rule.required:
+            if not visit(dependency, depth + 1):
+                return False
+        if rule.alternatives:
+            if rule.ask and choose:
+                options = list(filter(eligible, rule.alternatives))
+                selected = choose(task, options) if len(options) > 1 else options[0]
+                if selected is None:
+                    return False
+            else:
+                selected = next(filter(eligible, rule.alternatives))
+            if not visit(selected, depth + 1):
+                return False
+        active.remove(task)
+        steps.append(task)
+        return True
+
+    return steps if all(visit(root, 0) for root in roots) else None
 
 
 def execute(task: Task, ctx: Optional[Context] = None) -> None:
@@ -249,7 +282,7 @@ def execute(task: Task, ctx: Optional[Context] = None) -> None:
     eligible, satisfied = _eligibility(ctx)
     if not eligible(task):
         raise ValueError(f"No eligible path for {task.__name__}")
-    for step in _plan(task, eligible, satisfied.__contains__) or ():
+    for step in _plan([task], eligible, satisfied.__contains__) or ():
         step(ctx)
 
 
@@ -260,7 +293,9 @@ def execute_interactively(
     if ctx is None:
         ctx = {}
     eligible, satisfied = _eligibility(ctx)
-    dependencies = {dep for rule in _rules.values() for dep in rule.alternatives}
+    dependencies = {
+        dep for rule in _rules.values() for dep in rule.required + rule.alternatives
+    }
     roots = [task for task in _rules if task not in dependencies and eligible(task)]
     if not roots:
         print("No eligible tasks.")
@@ -292,23 +327,11 @@ def execute_interactively(
     visible: List[Tuple[Task, int]] = []
 
     def build(selector: Choose, finished: Callable[[Task], bool]) -> bool:
-        plan.clear()
-        planned: Set[Task] = set()
-
-        def visit(task: Task) -> bool:
-            if task in planned:
-                return True
-            visible.append((task, len(visible) - start))
-            planned.add(task)
-            return finished(task)
-
         visible.clear()
-        for root in roots:
-            start = len(visible)
-            steps = _plan(root, eligible, visit, selector)
-            if steps is None:
-                return False
-            plan.extend(steps)
+        steps = _plan(roots, eligible, finished, selector, visible)
+        if steps is None:
+            return False
+        plan[:] = steps
         return True
 
     if sys.stdin.isatty() and sys.stdout.isatty():
@@ -320,7 +343,9 @@ def execute_interactively(
         @lru_cache(maxsize=None)
         def rerun_options(task: Task) -> List[Task]:
             rule = _rules[task]
-            if not all(check(ctx) for check in rule.conditions):
+            if not all(check(ctx) for check in rule.conditions) or not all(
+                map(eligible, rule.required)
+            ):
                 return []
             actions = rule.alternatives[1:] if rule.section else rule.alternatives
             return list(filter(eligible, actions))
@@ -369,18 +394,16 @@ def execute_interactively(
             rows: List[Row] = []
             children: Dict[str, List[Union[Task, str]]] = {"": []}
             items: Dict[Union[Task, str], Row] = {}
-            section = ""
             inline: Set[Task] = set()
-            hidden = 0
+            # Siblings inherit their parent's section and visible indentation.
+            layout = {0: ("", 0)}
             for task, depth in visible:
-                if depth == 0:
-                    hidden = 0
-                    section = ""
+                section, indent = layout[depth]
                 rule = _rules.get(task, _Rule())
                 if task in inline and task not in choices:
-                    hidden += 1
+                    layout[depth + 1] = (section, indent)
                     continue
-                row = Row("  " * (depth - hidden) + task.__name__)
+                row = Row("  " * indent + task.__name__)
                 if rule.completion_checks:
                     row.status = "✓" if task in satisfied else ""
                 grouped = task in satisfied
@@ -401,6 +424,7 @@ def execute_interactively(
                         if row.options and (task not in satisfied or row.selected):
                             groups[name].append(task)
                         section = name
+                layout[depth + 1] = (section, indent + 1)
                 children[section].append(task)
                 items[task] = row
 

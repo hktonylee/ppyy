@@ -483,3 +483,33 @@ def test_nested_sections(terminal):
 def test_empty_section_component(terminal):
     with pytest.raises(ValueError, match="Section names cannot be empty"):
         need_first(lambda ctx: None, ask=True, section="Tools//Python")
+
+
+def test_setup_shows_choices_as_siblings(terminal):
+    calls = []
+
+    def brew(ctx):
+        calls.append("brew")
+
+    def cargo(ctx):
+        calls.append("cargo")
+
+    @need_first(brew, cargo, ask=True)
+    def first(ctx):
+        calls.append("first")
+
+    @need_first(brew, cargo, ask=True)
+    def second(ctx):
+        calls.append("second")
+
+    @ppyy.setup(need_all=[first, second])
+    def tools(ctx):
+        calls.append("tools")
+
+    terminal.getch.side_effect = [curses.KEY_DOWN, curses.KEY_RIGHT, 10]
+    execute_interactively()
+    lines = [call[0][2] for call in terminal.addstr.call_args_list[-4:]]
+    assert lines[0].startswith("  tools")
+    assert lines[1].startswith("    first") and "[brew]" in lines[1]
+    assert lines[2].startswith(">   second") and "[cargo]" in lines[2]
+    assert calls == ["brew", "first", "cargo", "second", "tools"]

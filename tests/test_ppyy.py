@@ -457,3 +457,94 @@ def test_yaml_decisions(tmp_path):
     path.write_text("tool: [invalid]")
     with pytest.raises(ValueError, match="mapping"):
         ppyy.load(path)
+
+
+@pytest.mark.parametrize("interactive", [False, True])
+def test_setup_runs_all_prerequisites_once_in_order(interactive):
+    def shared(ctx):
+        ctx["calls"].append("shared")
+
+    @ppyy.setup(need_all=[shared])
+    def first(ctx):
+        ctx["calls"].append("first")
+
+    @ppyy.setup(need_all=[shared])
+    def second(ctx):
+        ctx["calls"].append("second")
+
+    @ppyy.setup(need_all=[second, first])
+    def app(ctx):
+        ctx["calls"].append("app")
+
+    ctx = {"calls": []}
+    if interactive:
+        execute_interactively(ctx)
+    else:
+        execute(app, ctx)
+    assert ctx["calls"] == ["shared", "second", "first", "app"]
+
+
+def test_setup_requires_every_dependency_unless_done():
+    calls = []
+
+    def first(ctx):
+        calls.append("first")
+
+    @ppyy.done_when(lambda ctx: ctx.get("ready", False))
+    @when(enabled=lambda ctx: False)
+    def missing(ctx):
+        pytest.fail()
+
+    @ppyy.done_when(lambda ctx: ctx.get("installed", False))
+    @ppyy.setup(need_all=[first, missing])
+    def app(ctx):
+        calls.append("app")
+
+    with pytest.raises(ValueError, match="No eligible path for app"):
+        execute(app)
+    execute_interactively()
+    execute(app, {"installed": True})
+    assert not calls
+    execute(app, {"ready": True})
+    assert calls == ["first", "app"]
+
+
+def test_setup_skips_ineligible_alternative_and_detects_cycles():
+    @when(enabled=lambda ctx: False)
+    def missing(ctx):
+        pytest.fail()
+
+    @ppyy.setup(need_all=[missing])
+    def unavailable(ctx):
+        pytest.fail()
+
+    def fallback(ctx):
+        ctx["calls"].append("fallback")
+
+    @need_first(unavailable, fallback)
+    @ppyy.setup(need_all=[lambda ctx: ctx["calls"].append("required")])
+    def app(ctx):
+        ctx["calls"].append("app")
+
+    ctx = {"calls": []}
+    execute(app, ctx)
+    assert ctx["calls"] == ["required", "fallback", "app"]
+    ppyy.setup(need_all=[app])(fallback)
+    with pytest.raises(ValueError, match="cycle at app"):
+        execute(app, ctx)
+
+
+def test_cancel_choice_in_required_branch_stops_entire_plan():
+    def fail(ctx):
+        pytest.fail()
+
+    @need_first(fail, lambda ctx: None, ask=True)
+    def choice(ctx):
+        pytest.fail()
+
+    @ppyy.setup(need_all=[fail, choice])
+    def app(ctx):
+        pytest.fail()
+
+    with patch("builtins.input", return_value=""):
+        execute_interactively()
