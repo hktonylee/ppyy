@@ -3,7 +3,7 @@
 import platform
 import sys
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 from . import Context
 
@@ -20,7 +20,7 @@ def is_wsl(ctx: Optional[Context] = None) -> bool:
     return "microsoft" in platform.release().lower()
 
 
-def os_release() -> Dict[str, str]:
+def _os_release() -> Dict[str, str]:
     """Read the Linux distribution ID and version, including on Python 3.6."""
     if not is_linux():
         return {}
@@ -38,5 +38,20 @@ def os_release() -> Dict[str, str]:
     return {}
 
 
-def is_ubuntu(ctx: Optional[Context] = None) -> bool:
-    return os_release().get("ID") == "ubuntu"
+def _ubuntu_version(value: str) -> Tuple[int, int]:
+    year, month = value.split(".")
+    return int(year), int(month)
+
+
+def is_ubuntu(ctx: Optional[Context] = None, *, before: Optional[str] = None) -> bool:
+    """Match Ubuntu, optionally requiring a known release earlier than YY.MM."""
+    release = _os_release()
+    if release.get("ID") != "ubuntu":
+        return False
+    if before is None:
+        return True
+    try:
+        current = _ubuntu_version(release.get("VERSION_ID", ""))
+    except ValueError:
+        return False
+    return current < _ubuntu_version(before)

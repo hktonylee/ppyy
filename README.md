@@ -106,7 +106,8 @@ execute_interactively()
   Cargo, uv and custom npm actions come before other custom actions, then
   Ubuntu apt or macOS Homebrew and casks. Pass custom actions as callables.
 - `ppyy.platform` provides `is_macos`, `is_linux`, `is_ubuntu` and `is_wsl`. Call them directly
-  or pass them to `@when`. Use `os_release()` for Linux ID and VERSION_ID.
+  or pass them to `@when`. Use `is_ubuntu(before="24.04")` to match known Ubuntu
+  releases strictly older than 24.04.
 - On a zero-argument registration function, `@when` checks conditions with an
   empty context each time you call it. A failed check skips the entire body.
   A zero-argument generator checks conditions when iteration starts and

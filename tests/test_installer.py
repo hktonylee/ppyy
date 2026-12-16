@@ -65,19 +65,39 @@ def test_platform(monkeypatch):
     monkeypatch.setattr("sys.platform", "darwin")
     assert platform.is_macos({})
     assert not platform.is_linux()
-    assert platform.os_release() == {}
+    assert not platform.is_ubuntu()
     monkeypatch.setattr("sys.platform", "linux")
     monkeypatch.setattr("platform.release", lambda: "5.15-Microsoft-WSL2")
     assert platform.is_wsl({})
     assert platform.is_linux({})
     read = Mock(side_effect=[OSError, 'ID=ubuntu\nVERSION_ID="22.04"\n# comment'])
     monkeypatch.setattr(Path, "read_text", read)
-    assert platform.os_release() == {"ID": "ubuntu", "VERSION_ID": "22.04"}
+    assert platform.is_ubuntu(before="24.04")
     read.side_effect = OSError
     assert not platform.is_ubuntu()
     read.side_effect = None
     read.return_value = "ID=ubuntu"
     assert platform.is_ubuntu({})
+
+
+@pytest.mark.parametrize(
+    "version, expected",
+    [
+        ("9.10", True),
+        ("22.04", True),
+        ("24.04", False),
+        ("24.10", False),
+        ("", False),
+        ("unknown", False),
+    ],
+)
+def test_ubuntu_before(monkeypatch, version, expected):
+    release = {"ID": "ubuntu", "VERSION_ID": version}
+    monkeypatch.setattr(platform, "_os_release", lambda: release)
+    assert platform.is_ubuntu()
+    assert platform.is_ubuntu(before="24.04") is expected
+    release["ID"] = "debian"
+    assert not platform.is_ubuntu(before="24.04")
 
 
 def test_package_priority_and_commands(monkeypatch):
