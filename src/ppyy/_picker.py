@@ -21,6 +21,13 @@ def _draw(screen: curses.window, rows: list[Row], cursor: int, top: int) -> int:
     column = min(
         max((len(row.label) + 4 for row in rows if row.options), default=0), width // 2
     )
+    # Reserve both brackets even on unselected options. Trailing options
+    # have no following column to push right.
+    widths: dict[int, int] = {}
+    for row in rows:
+        for i, name in enumerate(row.options[:-1]):
+            widths[i] = max(widths.get(i, 0), len(name) + 2)
+
     for y, row in enumerate(rows[top : top + count]):
         active = top + y == cursor
         style = curses.A_REVERSE if active else curses.A_NORMAL
@@ -30,12 +37,14 @@ def _draw(screen: curses.window, rows: list[Row], cursor: int, top: int) -> int:
         line = prefix + row.label
         if row.options:
             names = [
-                f"[{name}]" if i == row.selected else name
+                (f"[{name}]" if i == row.selected else f" {name} ").ljust(
+                    widths.get(i, 0)
+                )
                 for i, name in enumerate(row.options)
             ]
-            choices = "  ".join(names)
+            choices = " ".join(names).rstrip()
             if len(choices) > width - column - 1:
-                choices = f"< {names[row.selected]} >"
+                choices = f"< [{row.options[row.selected]}] >"
             line = line[:column].ljust(column) + choices
         screen.addstr(y, 0, line[: max(0, width - 1)], style)
     if height > 1:

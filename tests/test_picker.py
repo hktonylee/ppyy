@@ -53,7 +53,7 @@ def test_tree_edit_quit_resume_and_run(terminal):
     terminal.getch.side_effect = [curses.KEY_RESIZE, curses.KEY_UP, curses.KEY_ENTER]
     execute_interactively()
     lines = [call.args[2] for call in terminal.addstr.call_args_list[:3]]
-    assert lines[:2] == ["> app   pip  [uv]", "    uv  brew  [shell]"]
+    assert lines[:2] == ["> app    pip   [uv]", "    uv   brew  [shell]"]
     assert lines[2].startswith("Enter Run")
     assert calls == ["shell", "uv", "app"]
     assert not ppyy.decision_path().exists()
@@ -181,3 +181,20 @@ def test_selected_action_hidden_but_prerequisite_visible(terminal):
     lines = [call.args[2] for call in terminal.addstr.call_args_list]
     assert lines[:-1] == ["> just  [brew]  cargo", "    setup"]
     assert calls == ["setup", "brew", "just"]
+
+
+@pytest.mark.parametrize("selected", [0, 1, 2])
+def test_option_text_stays_aligned(terminal, selected):
+    rows = [
+        Row("Basic", ("off", "on", "mixed"), 2, header=True),
+        Row("  imgcat", ("skip", "uv"), 1),
+        Row("  just", ("skip", "brew", "cargo"), selected),
+        Row("  tool", ("skip", "github", "apt")),
+    ]
+    terminal.getch.side_effect = [ord("q")]
+    pick(terminal, lambda: rows, Mock())
+    lines = [call.args[2] for call in terminal.addstr.call_args_list]
+    assert lines[0].index("off") == lines[1].index("skip") == lines[2].index("skip")
+    assert lines[0].index("on") == lines[1].index("uv") == lines[2].index("brew")
+    assert lines[0].index("mixed") == lines[2].index("cargo") == lines[3].index("apt")
+    assert f"[{rows[2].options[selected]}]" in lines[2]
