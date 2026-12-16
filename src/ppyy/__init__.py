@@ -249,17 +249,21 @@ def execute_interactively(
         plan.clear()
         planned: Set[Task] = set()
 
-        def done(task: Task) -> bool:
-            return task in satisfied or task in planned
+        def visit(task: Task) -> bool:
+            if task in planned:
+                return True
+            # Include completed tasks in the preview, never in the execution plan.
+            visible.append((task, len(visible) - start))
+            planned.add(task)
+            return task in satisfied
 
         visible.clear()
         for root in roots:
-            steps = _plan(root, eligible, done, selector)
+            start = len(visible)
+            steps = _plan(root, eligible, visit, selector)
             if steps is None:
                 return False
-            visible.extend((task, depth) for depth, task in enumerate(reversed(steps)))
             plan.extend(steps)
-            planned.update(steps)
         return True
 
     if sys.stdin.isatty() and sys.stdout.isatty():
@@ -294,25 +298,35 @@ def execute_interactively(
                     hidden += 1
                     continue
                 row = Row("  " * (depth - hidden) + task.__name__)
+                rule = _rules.get(task, _Rule())
+                if rule.completion_checks:
+                    row.status = "done" if task in satisfied else "todo"
+                grouped = task in satisfied
                 if task in choices:
                     options, row.selected = choices[task]
                     row.options = tuple(option.__name__ for option in options)
                     inline.add(options[row.selected])
-                    rule = _rules[task]
-                    if rule.section and options[0] is rule.alternatives[0]:
-                        name = rule.section
-                        if name not in groups:
-                            groups[name] = []
-                            headers[name] = Row(name, ("off", "on"), header=True)
-                            rows.append(headers[name])
-                            targets.append(name)
+                    grouped = options[0] is rule.alternatives[0]
+                if rule.section and grouped:
+                    name = rule.section
+                    if name not in groups:
+                        groups[name] = []
+                        headers[name] = Row(name, header=True)
+                        rows.append(headers[name])
+                        targets.append(name)
+                    if row.options:
                         groups[name].append(task)
-                        row.label = ("* " if rule.individual else "  ") + row.label
+                    row.label = (
+                        "* " if rule.individual and row.options else "  "
+                    ) + row.label
                 rows.append(row)
                 targets.append(task)
             for name, members in groups.items():
+                if not members:
+                    continue
                 states = {choices[task][1] != 0 for task in members}
                 header = headers[name]
+                header.options = ("off", "on")
                 if all(_rules[member].individual for member in members):
                     header.options = ("off", "manual")
                     header.selected = int(True in states)

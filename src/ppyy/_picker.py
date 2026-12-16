@@ -11,6 +11,7 @@ class Row:
     options: Tuple[str, ...] = ()
     selected: int = 0
     header: bool = False
+    status: str = "—"
 
 
 def _draw(screen: "curses.window", rows: List[Row], cursor: int, top: int) -> int:
@@ -18,9 +19,9 @@ def _draw(screen: "curses.window", rows: List[Row], cursor: int, top: int) -> in
     screen.erase()
     count = max(1, height - 1)
     top = max(0, cursor - count + 1, min(top, cursor, len(rows) - count))
-    column = min(
-        max((len(row.label) + 4 for row in rows if row.options), default=0), width // 2
-    )
+    status_column = min(max(len(row.label) + 4 for row in rows), width // 2)
+    show_status = width >= 30
+    column = status_column + 6 if show_status else status_column
     # Reserve both brackets even on unselected options. Trailing options
     # have no following column to push right.
     widths: Dict[int, int] = {}
@@ -35,6 +36,8 @@ def _draw(screen: "curses.window", rows: List[Row], cursor: int, top: int) -> in
             style |= curses.A_BOLD
         prefix = "> " if active else "  "
         line = prefix + row.label
+        if show_status and not row.header:
+            line = line[:status_column].ljust(status_column) + row.status
         if row.options:
             names = [
                 (f"[{name}]" if i == row.selected else f" {name} ").ljust(

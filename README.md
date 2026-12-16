@@ -86,9 +86,9 @@ option. Its prerequisites appear below. A selected option gets its own row
 only if it has another choice to make.
 
 ```text
-> install_ipython  [install_ipython_uv]  install_ipython_pip
-    install_uv
-      install_uv_macos
+> install_ipython       todo  [install_ipython_uv]  install_ipython_pip
+    install_uv          —
+      install_uv_macos  —
 
 Enter Run   q Quit   ↑↓ Move   ←→ Choose
 ```
@@ -99,8 +99,10 @@ or output uses numbered prompts instead, where an empty answer cancels.
 
 With `@done_when(check)`, a true result from `check(ctx)` marks the task as
 complete. Its prerequisites need no further work, and its parent can run.
-Completion checks run before eligibility checks. If IPython is already on
-PATH, this example exits without prompting.
+The status column shows the result at planning time. `done` means complete,
+`todo` means the check returned false, and `—` means no check is defined.
+Completed rows are read-only. Section toggles affect only available choices.
+Terminals narrower than 30 columns omit the status column.
 
 Predicates should have no side effects. All supplied `when` conditions must pass.
 A true `disabled` vetoes the task. A nonempty `enabled_any` needs one match.

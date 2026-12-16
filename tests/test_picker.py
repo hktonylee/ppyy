@@ -53,7 +53,7 @@ def test_tree_edit_quit_resume_and_run(terminal):
     terminal.getch.side_effect = [curses.KEY_RESIZE, curses.KEY_UP, curses.KEY_ENTER]
     execute_interactively()
     lines = [call[0][2] for call in terminal.addstr.call_args_list[:3]]
-    assert lines[:2] == ["> app    pip   [uv]", "    uv   brew  [shell]"]
+    assert lines[:2] == ["> app   —      pip   [uv]", "    uv  —      brew  [shell]"]
     assert lines[2].startswith("Enter Run")
     assert calls == ["shell", "uv", "app"]
     assert not ppyy.decision_path().exists()
@@ -64,8 +64,9 @@ def test_all_done(terminal):
     def done(ctx):
         pytest.fail()
 
+    terminal.getch.side_effect = [10]
     execute_interactively()
-    terminal.getch.assert_not_called()
+    assert terminal.addstr.call_args_list[0][0][2] == "> done  done"
 
 
 def test_scrolling_and_resize(terminal):
@@ -179,7 +180,7 @@ def test_selected_action_hidden_but_prerequisite_visible(terminal):
     terminal.getch.side_effect = [10]
     execute_interactively()
     lines = [call[0][2] for call in terminal.addstr.call_args_list]
-    assert lines[:-1] == ["> just  [brew]  cargo", "    setup"]
+    assert lines[:-1] == ["> just     —     [brew]  cargo", "    setup  —"]
     assert calls == ["setup", "brew", "just"]
 
 
@@ -250,4 +251,60 @@ def test_individual_choices_require_explicit_selection(terminal):
 def test_no_choices_still_allows_review(terminal):
     terminal.getch.side_effect = [10]
     assert pick(terminal, lambda: [Row("task")], Mock())
-    assert terminal.addstr.call_args_list[0][0][2] == "> task"
+    assert terminal.addstr.call_args_list[0][0][2] == "> task  —"
+
+
+def test_empty_review(terminal):
+    assert not pick(terminal, list, Mock())
+    terminal.getch.assert_not_called()
+
+
+def test_completion_column_and_section_toggle(terminal):
+    calls = []
+    check = Mock(return_value=True)
+
+    def skip(ctx):
+        pass
+
+    def install(ctx):
+        calls.append("install")
+
+    @done_when(check)
+    @need_first(skip, install, ask=True, section="Tools")
+    def installed(ctx):
+        pytest.fail()
+
+    @done_when(lambda ctx: False)
+    @need_first(skip, install, ask=True, section="Tools")
+    def pending(ctx):
+        calls.append("pending")
+
+    @done_when(lambda ctx: True)
+    @need_first(skip, install, ask=True, section="Complete")
+    def finished(ctx):
+        pytest.fail()
+
+    terminal.getch.side_effect = [curses.KEY_RIGHT, 10]
+    execute_interactively()
+    lines = [call[0][2] for call in terminal.addstr.call_args_list]
+    assert lines[1].strip() == "installed  done"
+    assert lines[1].index("done") == lines[2].index("todo")
+    assert lines[2].index("todo") < lines[2].index("[skip]")
+    assert lines[3].strip() == "Complete"
+    assert lines[4].strip().endswith("done")
+    assert calls == ["install", "pending"]
+    check.assert_called_once_with({})
+
+
+def test_completed_prerequisite_is_visible(terminal):
+    @done_when(lambda ctx: True)
+    def ready(ctx):
+        pytest.fail()
+
+    @need_first(ready)
+    def parent(ctx):
+        pass
+
+    terminal.getch.side_effect = [10]
+    execute_interactively()
+    assert terminal.addstr.call_args_list[1][0][2].strip() == "ready  done"
