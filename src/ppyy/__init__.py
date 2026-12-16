@@ -296,7 +296,7 @@ def execute_interactively(
                 row = Row("  " * (depth - hidden) + task.__name__)
                 rule = _rules.get(task, _Rule())
                 if rule.completion_checks:
-                    row.status = "done" if task in satisfied else "todo"
+                    row.status = "✓" if task in satisfied else "todo"
                 grouped = task in satisfied
                 if task in choices:
                     options, row.selected = choices[task]

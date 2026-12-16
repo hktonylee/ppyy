@@ -11,7 +11,7 @@ class Row:
     options: Tuple[str, ...] = ()
     selected: int = 0
     header: bool = False
-    status: str = "—"
+    status: str = "?"
 
 
 def _draw(screen: "curses.window", rows: List[Row], cursor: int, top: int) -> int:
