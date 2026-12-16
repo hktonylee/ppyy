@@ -329,3 +329,27 @@ def test_section_numbered_prompt():
     with patch("builtins.input", return_value="1") as prompt:
         execute_interactively()
     assert "Tools / app" in prompt.call_args.args[0]
+
+
+def test_persistent_choices_require_confirmation_on_reuse(tmp_path):
+    calls = []
+    path = tmp_path / "state" / "choices"
+
+    def first(ctx):
+        pytest.fail()
+
+    def second(ctx):
+        calls.append("second")
+
+    @need_first(first, second, ask=True)
+    def app(ctx):
+        pass
+
+    with patch("builtins.input", return_value="2"):
+        execute_interactively(state_path=path)
+    assert path.stat().st_mode & 0o777 == 0o600
+    for answer in ("", EOFError(), "yes"):
+        with patch("builtins.input", side_effect=[answer]):
+            execute_interactively(state_path=path)
+    assert calls == ["second", "second"]
+    assert path.exists()

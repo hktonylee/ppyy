@@ -8,6 +8,7 @@ import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import cache, partial
+from pathlib import Path
 from typing import Any
 
 from ._decisions import decision_path, save
@@ -199,7 +200,9 @@ def execute(task: Task, ctx: Context | None = None) -> None:
         step(ctx)
 
 
-def execute_interactively(ctx: Context | None = None) -> None:
+def execute_interactively(
+    ctx: Context | None = None, *, state_path: Path | None = None
+) -> None:
     """Collect choices before running any step. Resume interrupted decisions."""
     if ctx is None:
         ctx = {}
@@ -210,13 +213,16 @@ def execute_interactively(ctx: Context | None = None) -> None:
         print("No eligible tasks.")
         return
 
-    path = decision_path()
+    path = decision_path() if state_path is None else state_path
+    reused = False
     decisions: dict[str, str] = json.loads(path.read_text()) if path.exists() else {}
 
     def choose(parent: Task, options: list[Task]) -> Task | None:
+        nonlocal reused
         key = _key(parent)
         for option in options:
             if decisions.get(key) == _key(option):
+                reused = True
                 print(f"Resuming {parent.__name__} with {option.__name__}")
                 return option
         name = parent.__name__
@@ -329,6 +335,17 @@ def execute_interactively(ctx: Context | None = None) -> None:
     elif not build(choose):
         return
 
+    elif state_path is not None and reused:
+        try:
+            if input("Run with saved choices? [y/N] ").strip().lower() not in {
+                "y",
+                "yes",
+            }:
+                return
+        except EOFError:
+            return
+
     for step in plan:
         step(ctx)
-    path.unlink(missing_ok=True)
+    if state_path is None:
+        path.unlink(missing_ok=True)

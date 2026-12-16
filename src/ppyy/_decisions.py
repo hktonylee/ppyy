@@ -19,6 +19,7 @@ def decision_path() -> Path:
 
 
 def save(path: Path, decisions: dict[str, str]) -> None:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
         mode="w", dir=path.parent, delete_on_close=False
     ) as output:

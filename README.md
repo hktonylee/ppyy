@@ -147,3 +147,13 @@ after confirmation in the terminal. Make installers safe to rerun. Context and s
 completion are not saved. Success clears the file. To discard pending answers,
 run `from ppyy._decisions import decision_path` and
 `decision_path().unlink(missing_ok=True)` inside the installer before planning.
+
+To keep choices after success, pass an explicit file path. Missing parent
+directories are created on save. Numbered prompts ask for confirmation before
+running a plan that reuses persistent choices.
+
+```python
+from pathlib import Path
+
+execute_interactively(state_path=Path.home() / ".local/state/home-install")
+```
