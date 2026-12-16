@@ -334,7 +334,7 @@ def test_completed_prerequisite_is_visible(terminal):
     assert terminal.addstr.call_args_list[1][0][2].strip() == "ready  ✓"
 
 
-def test_reinstall_is_explicit_and_one_time(terminal, tmp_path):
+def test_saved_reinstall_requires_explicit_selection(terminal, tmp_path):
     calls = []
     state = tmp_path / "choices"
 
@@ -359,13 +359,21 @@ def test_reinstall_is_explicit_and_one_time(terminal, tmp_path):
     execute_interactively(state_path=state)
     assert calls == ["brew", "tool"]
 
+    terminal.getch.side_effect = [curses.KEY_LEFT, ord("s"), ord("q")]
+    execute_interactively(state_path=state)
+    assert calls == ["brew", "tool"]
+
     terminal.reset_mock()
-    terminal.getch.side_effect = [curses.KEY_LEFT, 10]
+    terminal.getch.side_effect = [10]
     execute_interactively(state_path=state)
     lines = [call[0][2] for call in terminal.addstr.call_args_list]
-    assert lines[4].split() == [">", "tool", "✓", "skip", "brew", "[cargo]"]
+    assert "[on]" in lines[0]
+    assert lines[1].split() == ["tool", "✓", "skip", "brew", "[cargo]"]
     assert calls == ["brew", "tool", "cargo", "tool"]
-    terminal.getch.side_effect = [curses.KEY_RIGHT, curses.KEY_UP, curses.KEY_LEFT, 10]
+
+    terminal.getch.side_effect = [curses.KEY_LEFT, ord("s"), ord("q")]
+    execute_interactively(state_path=state)
+    terminal.getch.side_effect = [10]
     execute_interactively(state_path=state)
     assert calls == ["brew", "tool", "cargo", "tool"]
 
@@ -391,6 +399,14 @@ def test_completed_choice_respects_conditions(terminal):
     def disabled(ctx):
         pytest.fail()
 
+    terminal.getch.side_effect = [curses.KEY_RIGHT, ord("s"), ord("q")]
+    execute_interactively()
+    assert not calls
+    terminal.getch.side_effect = [curses.KEY_LEFT, ord("s"), ord("q")]
+    execute_interactively()
+    terminal.getch.side_effect = [10]
+    execute_interactively()
+    assert not calls
     terminal.getch.side_effect = [curses.KEY_RIGHT, 10]
     execute_interactively()
     lines = [call[0][2] for call in terminal.addstr.call_args_list]

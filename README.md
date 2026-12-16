@@ -132,16 +132,18 @@ Enter Run   s Save   q Quit   ↑↓ Move   ←→ Choose
 
 Use ↑/↓ to move and ←/→ to cycle choices. The tree updates immediately.
 Press **s** to save current choices and keep editing, **Enter** to execute,
-or **q** to quit and keep changes. One-time reruns stay unsaved. Redirected input
+or **q** to quit and keep changes. Redirected input
 or output uses numbered prompts instead, where an empty answer cancels.
 
 With `@done_when(check)`, a true result from `check(ctx)` marks the task as
 complete. Its prerequisites need no further work, and its parent can run.
 The status column shows the result at planning time. `✓` means complete,
 a blank cell means the check returned false, and `?` means no check is defined.
-Completed `ask=True` rows default to **skip**. Pick an action on the row to
-rerun it once. Saved choices and section **On** never trigger a reinstall.
-Section **Off** also clears manually selected reruns.
+Completed `ask=True` rows default to **skip**. If you select a rerun, the
+picker restores that choice when you reopen it. With a persistent `state_path`,
+it stays selected even after success. Choose **skip** or turn the section
+**Off** to clear it. The original installation choice and section **On**
+never schedule a reinstall by themselves.
 Terminals narrower than 30 columns omit the status column.
 
 Predicates should have no side effects. All supplied `when` conditions must pass.
