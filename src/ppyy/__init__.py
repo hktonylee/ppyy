@@ -1,7 +1,6 @@
 """Pick Paths, Yield Your Way."""
 
 import curses
-import json
 import os
 import subprocess
 import sys
@@ -11,7 +10,7 @@ from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
 
-from ._decisions import decision_path, save
+from ._decisions import decision_path, load, save
 from ._items import item
 from ._picker import Row, pick
 
@@ -154,6 +153,8 @@ def _eligibility(ctx: Context) -> Tuple[Callable[[Task], bool], Set[Task]]:
 
 
 def _key(task: Task) -> str:
+    if task.__module__ == "__main__":
+        return task.__qualname__
     return f"{task.__module__}.{task.__qualname__}"
 
 
@@ -227,7 +228,7 @@ def execute_interactively(
 
     path = decision_path() if state_path is None else state_path
     reused = False
-    decisions: Dict[str, str] = json.loads(path.read_text()) if path.exists() else {}
+    decisions = load(path)
 
     def choose(parent: Task, options: List[Task]) -> Optional[Task]:
         nonlocal reused

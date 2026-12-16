@@ -193,7 +193,9 @@ run `from ppyy._decisions import decision_path` and
 `if decision_path().exists(): decision_path().unlink()` inside the installer before planning.
 
 To keep choices after success, pass an explicit file path. Missing parent
-directories are created on save. Numbered prompts ask for confirmation before
+directories are created on save. Older JSON files with `__main__.` prefixes
+are still accepted. The next save removes those prefixes and formats one
+choice per line. Numbered prompts ask for confirmation before
 running a plan that reuses persistent choices.
 
 ```python

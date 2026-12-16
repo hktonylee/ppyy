@@ -30,6 +30,35 @@ def test_item_restores_script_keys(monkeypatch, tmp_path, capsys):
     assert json.loads(state.read_text()) == saved
 
 
+def test_readable_state_round_trip(tmp_path):
+    from ppyy._decisions import load, save
+
+    path = tmp_path / "state"
+    path.write_text(
+        json.dumps(
+            {
+                "__main__.Basic / rg": "__main__.Basic / rg.cargo",
+                "__main__.file:Shell / .rc": "__main__.skip",
+                "rerun:__main__.Basic / fd": "__main__.Basic / fd.brew",
+                "tools.task": "tools.__main__.action",
+            }
+        )
+    )
+    choices = load(path)
+    save(path, choices)
+    assert (
+        path.read_text()
+        == """{
+  "Basic / rg": "Basic / rg.cargo",
+  "file:Shell / .rc": "skip",
+  "rerun:Basic / fd": "Basic / fd.brew",
+  "tools.task": "tools.__main__.action"
+}
+"""
+    )
+    assert load(path) == choices
+
+
 def test_platform(monkeypatch):
     monkeypatch.setattr("sys.platform", "darwin")
     assert platform.macos({})
