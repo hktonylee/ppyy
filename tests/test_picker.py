@@ -21,7 +21,8 @@ def terminal(tmp_path, monkeypatch):
     return screen
 
 
-def test_tree_edit_quit_resume_and_run(terminal):
+@pytest.mark.parametrize("quit_key", [ord("q"), 27], ids=["q", "esc"])
+def test_tree_edit_quit_resume_and_run(terminal, quit_key):
     calls = []
 
     def pip(ctx):
@@ -45,7 +46,7 @@ def test_tree_edit_quit_resume_and_run(terminal):
         curses.KEY_RIGHT,
         curses.KEY_DOWN,
         curses.KEY_LEFT,
-        ord("q"),
+        quit_key,
     ]
     execute_interactively()
     assert not calls

@@ -64,7 +64,7 @@ def _draw(
             line = line[:column].ljust(column) + choices
         screen.addstr(y, 0, line[: max(0, width - 1)], style)
     if height > 1:
-        hints = "Enter Run   s Save   q Quit   ↑↓ Move   ←→ Choose"
+        hints = "Enter Run   s Save   q/Esc Quit   ↑↓ Move   ←→ Choose"
         if saved:
             hints = "Saved   " + hints
         screen.addstr(height - 1, 0, hints[: width - 1], curses.A_BOLD)
@@ -89,7 +89,7 @@ def pick(
         key = screen.getch()
         if key in (10, 13, curses.KEY_ENTER):
             return True
-        if key == ord("q"):
+        if key in (ord("q"), 27):
             return False
         saved = key == ord("s")
         if saved:
