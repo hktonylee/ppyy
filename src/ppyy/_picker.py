@@ -1,19 +1,19 @@
 """Single-screen review of the current dependency plan."""
 
 import curses
-from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Callable, Dict, List, Tuple
 
 
 @dataclass
 class Row:
     label: str
-    options: tuple[str, ...] = ()
+    options: Tuple[str, ...] = ()
     selected: int = 0
     header: bool = False
 
 
-def _draw(screen: curses.window, rows: list[Row], cursor: int, top: int) -> int:
+def _draw(screen: "curses.window", rows: List[Row], cursor: int, top: int) -> int:
     height, width = screen.getmaxyx()
     screen.erase()
     count = max(1, height - 1)
@@ -23,7 +23,7 @@ def _draw(screen: curses.window, rows: list[Row], cursor: int, top: int) -> int:
     )
     # Reserve both brackets even on unselected options. Trailing options
     # have no following column to push right.
-    widths: dict[int, int] = {}
+    widths: Dict[int, int] = {}
     for row in rows:
         for i, name in enumerate(row.options[:-1]):
             widths[i] = max(widths.get(i, 0), len(name) + 2)
@@ -57,8 +57,8 @@ def _draw(screen: curses.window, rows: list[Row], cursor: int, top: int) -> int:
 
 
 def pick(
-    screen: curses.window,
-    review: Callable[[], list[Row]],
+    screen: "curses.window",
+    review: Callable[[], List[Row]],
     change: Callable[[int, int], None],
 ) -> bool:
     rows = review()

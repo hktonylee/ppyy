@@ -5,11 +5,11 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Callable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
-from functools import cache, partial
+from functools import lru_cache, partial
 from pathlib import Path
-from typing import Any, TypeAlias
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 from ._decisions import decision_path, save
 from ._picker import Row, pick
@@ -25,33 +25,40 @@ __all__ = [
     "when",
 ]
 
-Context: TypeAlias = dict[str, object]
-Predicate: TypeAlias = Callable[[Context], bool]
-Task: TypeAlias = Callable[[Context], None]
-_Arg: TypeAlias = str | bytes | os.PathLike[str] | os.PathLike[bytes]
+Context = Dict[str, object]
+Predicate = Callable[[Context], bool]
+Task = Callable[[Context], None]
+_Arg = Union[str, bytes, "os.PathLike[str]", "os.PathLike[bytes]"]
 
 
-def run(*args: _Arg, **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+def run(*args: _Arg, **kwargs: Any) -> "subprocess.CompletedProcess[Any]":
     """Run a command immediately and raise on nonzero exit."""
+    if sys.version_info < (3, 7):
+        if "text" in kwargs:
+            kwargs["universal_newlines"] = kwargs.pop("text")
+        if kwargs.pop("capture_output", False):
+            if kwargs.get("stdout") is not None or kwargs.get("stderr") is not None:
+                raise ValueError("stdout and stderr cannot be used with capture_output")
+            kwargs["stdout"] = kwargs["stderr"] = subprocess.PIPE
     return subprocess.run(args, check=True, **kwargs)
 
 
-def command(*args: _Arg) -> Callable[[], subprocess.CompletedProcess[Any]]:
+def command(*args: _Arg) -> Callable[[], "subprocess.CompletedProcess[Any]"]:
     """Return a zero-argument callable that runs the command when invoked."""
     return partial(run, *args)
 
 
 @dataclass
 class _Rule:
-    conditions: list[Predicate] = field(default_factory=list)
-    alternatives: tuple[Task, ...] = ()
-    skip: list[Predicate] = field(default_factory=list)
+    conditions: List[Predicate] = field(default_factory=list)
+    alternatives: Tuple[Task, ...] = ()
+    skip: List[Predicate] = field(default_factory=list)
     ask: bool = False
-    section: str | None = None
+    section: Optional[str] = None
     individual: bool = False
 
 
-_rules: dict[Task, _Rule] = {}
+_rules: Dict[Task, _Rule] = {}
 
 
 def predicate(check: Predicate) -> Predicate:
@@ -61,8 +68,8 @@ def predicate(check: Predicate) -> Predicate:
 
 def when(
     *,
-    enabled: Predicate | None = None,
-    disabled: Predicate | None = None,
+    enabled: Optional[Predicate] = None,
+    disabled: Optional[Predicate] = None,
     enabled_any: Sequence[Predicate] = (),
 ) -> Callable[[Task], Task]:
     """Require all supplied conditions. A disabled match vetoes the task."""
@@ -94,7 +101,7 @@ def skip_when(done: Predicate) -> Callable[[Task], Task]:
 def need_first(
     *alternatives: Task,
     ask: bool = False,
-    section: str | None = None,
+    section: Optional[str] = None,
     individual: bool = False,
 ) -> Callable[[Task], Task]:
     """Use the first runnable alternative or ask during interactive planning.
@@ -118,11 +125,11 @@ def need_first(
     return register
 
 
-def _eligibility(ctx: Context) -> tuple[Callable[[Task], bool], set[Task]]:
-    satisfied: set[Task] = set()
-    visiting: set[Task] = set()
+def _eligibility(ctx: Context) -> Tuple[Callable[[Task], bool], Set[Task]]:
+    satisfied: Set[Task] = set()
+    visiting: Set[Task] = set()
 
-    @cache
+    @lru_cache(maxsize=None)
     def eligible(task: Task) -> bool:
         if task in visiting:
             raise ValueError(f"Dependency cycle at {task.__name__}")
@@ -145,7 +152,7 @@ def _key(task: Task) -> str:
     return f"{task.__module__}.{task.__qualname__}"
 
 
-def _prompt(label: str, options: list[Task]) -> Task | None:
+def _prompt(label: str, options: List[Task]) -> Optional[Task]:
     choices = {str(i): task for i, task in enumerate(options, 1)}
     for number, task in choices.items():
         print(f"{number}. {task.__name__}")
@@ -161,16 +168,16 @@ def _prompt(label: str, options: list[Task]) -> Task | None:
         print("Enter a listed number.")
 
 
-Choose: TypeAlias = Callable[[Task, list[Task]], Task | None]
+Choose = Callable[[Task, List[Task]], Optional[Task]]
 
 
 def _plan(
     task: Task,
     eligible: Callable[[Task], bool],
     satisfied: Callable[[Task], bool],
-    choose: Choose | None = None,
-) -> list[Task] | None:
-    chain: list[Task] = []
+    choose: Optional[Choose] = None,
+) -> Optional[List[Task]]:
+    chain: List[Task] = []
     while not satisfied(task):
         chain.append(task)
         rule = _rules.get(task)
@@ -189,7 +196,7 @@ def _plan(
     return chain[::-1]
 
 
-def execute(task: Task, ctx: Context | None = None) -> None:
+def execute(task: Task, ctx: Optional[Context] = None) -> None:
     """Run the first eligible path without prompting."""
     if ctx is None:
         ctx = {}
@@ -201,7 +208,7 @@ def execute(task: Task, ctx: Context | None = None) -> None:
 
 
 def execute_interactively(
-    ctx: Context | None = None, *, state_path: Path | None = None
+    ctx: Optional[Context] = None, *, state_path: Optional[Path] = None
 ) -> None:
     """Collect choices before running any step. Resume interrupted decisions."""
     if ctx is None:
@@ -215,9 +222,9 @@ def execute_interactively(
 
     path = decision_path() if state_path is None else state_path
     reused = False
-    decisions: dict[str, str] = json.loads(path.read_text()) if path.exists() else {}
+    decisions: Dict[str, str] = json.loads(path.read_text()) if path.exists() else {}
 
-    def choose(parent: Task, options: list[Task]) -> Task | None:
+    def choose(parent: Task, options: List[Task]) -> Optional[Task]:
         nonlocal reused
         key = _key(parent)
         for option in options:
@@ -226,7 +233,8 @@ def execute_interactively(
                 print(f"Resuming {parent.__name__} with {option.__name__}")
                 return option
         name = parent.__name__
-        if section := _rules[parent].section:
+        section = _rules[parent].section
+        if section:
             name = f"{section} / {name}"
         selected = _prompt(f"Choose for {name}", options)
         if selected:
@@ -234,12 +242,12 @@ def execute_interactively(
             save(path, decisions)
         return selected
 
-    plan: list[Task] = []
-    visible: list[tuple[Task, int]] = []
+    plan: List[Task] = []
+    visible: List[Tuple[Task, int]] = []
 
     def build(selector: Choose) -> bool:
         plan.clear()
-        planned: set[Task] = set()
+        planned: Set[Task] = set()
 
         def done(task: Task) -> bool:
             return task in satisfied or task in planned
@@ -255,9 +263,9 @@ def execute_interactively(
         return True
 
     if sys.stdin.isatty() and sys.stdout.isatty():
-        choices: dict[Task, tuple[list[Task], int]] = {}
+        choices: Dict[Task, Tuple[List[Task], int]] = {}
 
-        def preview(parent: Task, options: list[Task]) -> Task:
+        def preview(parent: Task, options: List[Task]) -> Task:
             key = _key(parent)
             selected = next(
                 (task for task in options if _key(task) == decisions.get(key)),
@@ -267,17 +275,17 @@ def execute_interactively(
             decisions[key] = _key(selected)
             return selected
 
-        targets: list[Task | str] = []
-        groups: dict[str, list[Task]] = {}
+        targets: List[Union[Task, str]] = []
+        groups: Dict[str, List[Task]] = {}
 
-        def review() -> list[Row]:
+        def review() -> List[Row]:
             choices.clear()
             build(preview)
             targets.clear()
             groups.clear()
-            rows: list[Row] = []
-            headers: dict[str, Row] = {}
-            inline: set[Task] = set()
+            rows: List[Row] = []
+            headers: Dict[str, Row] = {}
+            inline: Set[Task] = set()
             hidden = 0
             for task, depth in visible:
                 if depth == 0:
@@ -348,4 +356,5 @@ def execute_interactively(
     for step in plan:
         step(ctx)
     if state_path is None:
-        path.unlink(missing_ok=True)
+        with suppress(FileNotFoundError):
+            path.unlink()

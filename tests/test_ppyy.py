@@ -209,10 +209,7 @@ def test_recheck_before_resume():
     def app(ctx):
         calls.append("app")
 
-    with (
-        patch("builtins.input", side_effect=["1"]),
-        pytest.raises(KeyboardInterrupt),
-    ):
+    with patch("builtins.input", side_effect=["1"]), pytest.raises(KeyboardInterrupt):
         execute_interactively({"os": "macos"})
     with patch("builtins.input", side_effect=AssertionError):
         execute_interactively({"os": "linux"})
@@ -237,9 +234,8 @@ def test_cycle_in_optional_path():
     def entry(ctx):
         pytest.fail()
 
-    with (
-        patch("builtins.input", side_effect=["2"]),
-        pytest.raises(ValueError, match="cycle"),
+    with patch("builtins.input", side_effect=["2"]), pytest.raises(
+        ValueError, match="cycle"
     ):
         execute_interactively()
 
@@ -275,10 +271,7 @@ def test_skip_satisfies_dependency_on_restart():
         calls.append("app")
 
     state = {}
-    with (
-        patch("builtins.input", side_effect=["1"]),
-        pytest.raises(KeyboardInterrupt),
-    ):
+    with patch("builtins.input", side_effect=["1"]), pytest.raises(KeyboardInterrupt):
         execute_interactively(state)
     with patch("builtins.input", side_effect=AssertionError):
         execute_interactively(state)
@@ -328,7 +321,7 @@ def test_section_numbered_prompt():
 
     with patch("builtins.input", return_value="1") as prompt:
         execute_interactively()
-    assert "Tools / app" in prompt.call_args.args[0]
+    assert "Tools / app" in prompt.call_args[0][0]
 
 
 def test_persistent_choices_require_confirmation_on_reuse(tmp_path):
@@ -358,9 +351,8 @@ def test_persistent_choices_require_confirmation_on_reuse(tmp_path):
 def test_failed_save_preserves_previous_state(tmp_path):
     path = tmp_path / "choices"
     path.write_text("{}")
-    with (
-        patch("ppyy._decisions.os.replace", side_effect=OSError),
-        pytest.raises(OSError),
+    with patch("ppyy._decisions.os.replace", side_effect=OSError), pytest.raises(
+        OSError
     ):
         ppyy.save(path, {"tool": "brew"})
     assert path.read_text() == "{}"

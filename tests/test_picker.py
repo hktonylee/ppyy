@@ -52,7 +52,7 @@ def test_tree_edit_quit_resume_and_run(terminal):
     terminal.reset_mock()
     terminal.getch.side_effect = [curses.KEY_RESIZE, curses.KEY_UP, curses.KEY_ENTER]
     execute_interactively()
-    lines = [call.args[2] for call in terminal.addstr.call_args_list[:3]]
+    lines = [call[0][2] for call in terminal.addstr.call_args_list[:3]]
     assert lines[:2] == ["> app    pip   [uv]", "    uv   brew  [shell]"]
     assert lines[2].startswith("Enter Run")
     assert calls == ["shell", "uv", "app"]
@@ -78,7 +78,7 @@ def test_scrolling_and_resize(terminal):
         10,
     ]
     assert pick(terminal, lambda: rows, Mock(side_effect=AssertionError))
-    lines = [call.args[2] for call in terminal.addstr.call_args_list]
+    lines = [call[0][2] for call in terminal.addstr.call_args_list]
     assert lines[0] == "> task  < [firs"
     assert lines[-1] == "> another"
 
@@ -117,7 +117,7 @@ def test_section_toggle_mixed_resume_and_override(terminal):
     ]
     execute_interactively()
     assert not calls
-    lines = [call.args[2] for call in terminal.addstr.call_args_list]
+    lines = [call[0][2] for call in terminal.addstr.call_args_list]
     assert any("Tools" in line and "[mixed]" in line for line in lines)
     assert any("Tools" in line and "[on]" in line for line in lines)
     assert any("Elsewhere" in line and "[off]" in line for line in lines)
@@ -156,7 +156,7 @@ def test_section_omits_unavailable_off_option(terminal):
 
     terminal.getch.side_effect = [ord("q")]
     execute_interactively()
-    assert "Tools" not in terminal.addstr.call_args_list[0].args[2]
+    assert "Tools" not in terminal.addstr.call_args_list[0][0][2]
 
 
 def test_selected_action_hidden_but_prerequisite_visible(terminal):
@@ -178,7 +178,7 @@ def test_selected_action_hidden_but_prerequisite_visible(terminal):
 
     terminal.getch.side_effect = [10]
     execute_interactively()
-    lines = [call.args[2] for call in terminal.addstr.call_args_list]
+    lines = [call[0][2] for call in terminal.addstr.call_args_list]
     assert lines[:-1] == ["> just  [brew]  cargo", "    setup"]
     assert calls == ["setup", "brew", "just"]
 
@@ -193,7 +193,7 @@ def test_option_text_stays_aligned(terminal, selected):
     ]
     terminal.getch.side_effect = [ord("q")]
     pick(terminal, lambda: rows, Mock())
-    lines = [call.args[2] for call in terminal.addstr.call_args_list]
+    lines = [call[0][2] for call in terminal.addstr.call_args_list]
     assert lines[0].index("off") == lines[1].index("skip") == lines[2].index("skip")
     assert lines[0].index("on") == lines[1].index("uv") == lines[2].index("brew")
     assert lines[0].index("mixed") == lines[2].index("cargo") == lines[3].index("apt")
@@ -233,7 +233,7 @@ def test_individual_choices_require_explicit_selection(terminal):
     terminal.getch.side_effect = [right, down, down, down, right, 10]
     execute_interactively()
     assert calls == ["package"]
-    lines = [call.args[2] for call in terminal.addstr.call_args_list]
+    lines = [call[0][2] for call in terminal.addstr.call_args_list]
     assert any("* config" in line and "[skip]" in line for line in lines)
     assert any("Pick individually" in line for line in lines)
     calls.clear()
@@ -244,4 +244,10 @@ def test_individual_choices_require_explicit_selection(terminal):
     terminal.getch.side_effect = [down, down, down, down, right, up, left, 10]
     execute_interactively()
     assert not calls
-    assert any("[manual]" in call.args[2] for call in terminal.addstr.call_args_list)
+    assert any("[manual]" in call[0][2] for call in terminal.addstr.call_args_list)
+
+
+def test_no_choices_still_allows_review(terminal):
+    terminal.getch.side_effect = [10]
+    assert pick(terminal, lambda: [Row("task")], Mock())
+    assert terminal.addstr.call_args_list[0][0][2] == "> task"

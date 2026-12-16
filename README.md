@@ -2,7 +2,7 @@
 
 **Pick Paths, Yield Your Way.** An interactive, programmable dependency resolver for Unix.
 
-Requires Python 3.10+. Install from this checkout with `python -m pip install .`.
+Requires Python 3.6+. Install from this checkout with `python -m pip install .`.
 
 ## Try it
 
@@ -146,7 +146,7 @@ Restarting restores still-eligible answers. Execution starts from the beginning
 after confirmation in the terminal. Make installers safe to rerun. Context and step
 completion are not saved. Success clears the file. To discard pending answers,
 run `from ppyy._decisions import decision_path` and
-`decision_path().unlink(missing_ok=True)` inside the installer before planning.
+`if decision_path().exists(): decision_path().unlink()` inside the installer before planning.
 
 To keep choices after success, pass an explicit file path. Missing parent
 directories are created on save. Numbered prompts ask for confirmation before

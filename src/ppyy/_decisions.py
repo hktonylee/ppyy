@@ -5,7 +5,9 @@ import json
 import os
 import sys
 import tempfile
+from contextlib import suppress
 from pathlib import Path
+from typing import Dict
 
 
 def decision_path() -> Path:
@@ -18,12 +20,15 @@ def decision_path() -> Path:
     return directory / (hashlib.sha256(os.fsencode(script)).hexdigest() + ".json")
 
 
-def save(path: Path, decisions: dict[str, str]) -> None:
+def save(path: Path, decisions: Dict[str, str]) -> None:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as output:
+    with tempfile.NamedTemporaryFile(
+        mode="w", dir=str(path.parent), delete=False
+    ) as output:
         try:
             json.dump(decisions, output)
             output.close()
             os.replace(output.name, path)
         finally:
-            Path(output.name).unlink(missing_ok=True)
+            with suppress(FileNotFoundError):
+                Path(output.name).unlink()

@@ -11,6 +11,24 @@ class CommandTests(TestCase):
         result = run(sys.executable, "-c", "print(42)", capture_output=True, text=True)
         self.assertEqual(result.stdout, "42\n")
 
+    @patch("ppyy.sys.version_info", (3, 6))
+    def test_legacy_subprocess_options(self):
+        result = run(sys.executable, "-c", "print(42)", capture_output=True, text=True)
+        self.assertEqual(result.stdout, "42\n")
+        with patch("subprocess.run") as invoke:
+            run("echo")
+            invoke.assert_called_once_with(("echo",), check=True)
+        with self.assertRaises(ValueError):
+            run("echo", capture_output=True, stdout=subprocess.PIPE)
+
+    @patch("ppyy.sys.version_info", (3, 10))
+    def test_modern_subprocess_options(self):
+        with patch("subprocess.run") as invoke:
+            run("echo", text=True, capture_output=True)
+            invoke.assert_called_once_with(
+                ("echo",), check=True, text=True, capture_output=True
+            )
+
     def test_run_checks_exit_status(self):
         with self.assertRaises(subprocess.CalledProcessError):
             run(sys.executable, "-c", "raise SystemExit(1)")
