@@ -40,6 +40,7 @@ def test_readable_state_round_trip(tmp_path):
                 "__main__.Basic / rg": "__main__.Basic / rg.cargo",
                 "__main__.file:Shell / .rc": "__main__.skip",
                 "rerun:__main__.Basic / fd": "__main__.Basic / fd.brew",
+                "rerun:file:Shell / .rc.local": "Shell / .rc.local.link",
                 "tools.task": "tools.__main__.action",
             }
         )
@@ -49,9 +50,10 @@ def test_readable_state_round_trip(tmp_path):
     assert (
         path.read_text()
         == """{
-  "Basic / rg": "Basic / rg.cargo",
+  "Basic / rg": "cargo",
   "file:Shell / .rc": "skip",
-  "rerun:Basic / fd": "Basic / fd.brew",
+  "rerun:Basic / fd": "brew",
+  "rerun:file:Shell / .rc.local": "link",
   "tools.task": "tools.__main__.action"
 }
 """

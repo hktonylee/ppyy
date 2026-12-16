@@ -194,9 +194,9 @@ run `from ppyy._decisions import decision_path` and
 
 To keep choices after success, pass an explicit file path. Missing parent
 directories are created on save. Use `.yaml` or `.yml` for YAML. Other paths use
-JSON. Older files with `__main__.` prefixes
-are still accepted. The next save removes those prefixes and formats one
-choice per line. Numbered prompts ask for confirmation before
+JSON. Each `item()` row stores the action name alone, for example
+`Basic / fd: cargo`. Older files with `__main__.` prefixes or repeated row names
+still load and are shortened on the next save. Numbered prompts ask for confirmation before
 running a plan that reuses persistent choices.
 
 ```python

@@ -365,13 +365,13 @@ def test_yaml_decisions(tmp_path):
     path.touch()
     assert ppyy.load(path) == {}
     choices = {
-        "rerun:Tools / café": "Tools / café.uv",
+        "rerun:Tools / café": "uv",
         "Basic / rg": "skip",
         "file:Shell / .rc": "on",
     }
     ppyy.save(path, choices)
     assert path.read_text(encoding="utf-8").startswith(
-        "rerun:Tools / café: Tools / café.uv\nBasic / rg: skip\n"
+        "rerun:Tools / café: uv\nBasic / rg: skip\n"
     )
     assert ppyy.load(path) == choices
     path.write_text("tool: [invalid]")

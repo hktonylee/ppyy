@@ -20,7 +20,7 @@ def _alternative(key: str, name: str, action: Action) -> "ppyy.Task":
         print(f"{key} → {name}", flush=True)
         action()
 
-    _name(perform, name, f"{key}.{name}")
+    _name(perform, name, name)
     return perform
 
 

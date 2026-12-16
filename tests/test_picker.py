@@ -335,6 +335,23 @@ def test_completed_prerequisite_is_visible(terminal):
     assert terminal.addstr.call_args_list[1][0][2].strip() == "ready  ✓"
 
 
+def test_item_actions_are_scoped_to_the_saved_row(terminal, tmp_path):
+    calls = []
+    state = tmp_path / "state.yaml"
+    ppyy.item("Basic", "fd", cargo=lambda: calls.append("fd"))
+    ppyy.item("Basic", "rg", done=True, cargo=lambda: calls.append("rg"))
+    state.write_text("rerun:Basic / rg: Basic / rg.cargo\n")
+    terminal.getch.side_effect = [curses.KEY_RIGHT, ord("s"), ord("q")]
+    execute_interactively(state_path=state)
+    assert not calls
+    assert ppyy.load(state) == {"Basic / fd": "cargo", "rerun:Basic / rg": "cargo"}
+    assert "Basic / fd: cargo" in state.read_text()
+    assert "rerun:Basic / rg: cargo" in state.read_text()
+    terminal.getch.side_effect = [10]
+    execute_interactively(state_path=state)
+    assert calls == ["fd", "rg"]
+
+
 def test_saved_reinstall_requires_explicit_selection(terminal, tmp_path):
     calls = []
     state = tmp_path / "choices"
