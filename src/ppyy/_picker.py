@@ -14,7 +14,9 @@ class Row:
     status: str = "?"
 
 
-def _draw(screen: "curses.window", rows: List[Row], cursor: int, top: int) -> int:
+def _draw(
+    screen: "curses.window", rows: List[Row], cursor: int, top: int, saved: bool
+) -> int:
     height, width = screen.getmaxyx()
     screen.erase()
     count = max(1, height - 1)
@@ -62,7 +64,9 @@ def _draw(screen: "curses.window", rows: List[Row], cursor: int, top: int) -> in
             line = line[:column].ljust(column) + choices
         screen.addstr(y, 0, line[: max(0, width - 1)], style)
     if height > 1:
-        hints = "Enter Run   q Quit   ↑↓ Move   ←→ Choose"
+        hints = "Enter Run   s Save   q Quit   ↑↓ Move   ←→ Choose"
+        if saved:
+            hints = "Saved   " + hints
         screen.addstr(height - 1, 0, hints[: width - 1], curses.A_BOLD)
     screen.refresh()
     return top
@@ -72,20 +76,25 @@ def pick(
     screen: "curses.window",
     review: Callable[[], List[Row]],
     change: Callable[[int, int], None],
+    save: Callable[[], None],
 ) -> bool:
     rows = review()
     if not rows:
         return False
     cursor = next((i for i, row in enumerate(rows) if row.options), 0)
     top = 0
+    saved = False
     while True:
-        top = _draw(screen, rows, cursor, top)
+        top = _draw(screen, rows, cursor, top, saved)
         key = screen.getch()
         if key in (10, 13, curses.KEY_ENTER):
             return True
         if key == ord("q"):
             return False
-        if key == curses.KEY_DOWN:
+        saved = key == ord("s")
+        if saved:
+            save()
+        elif key == curses.KEY_DOWN:
             cursor = min(cursor + 1, len(rows) - 1)
         elif key == curses.KEY_UP:
             cursor = max(cursor - 1, 0)

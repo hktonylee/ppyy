@@ -90,11 +90,12 @@ only if it has another choice to make.
     install_uv          ?
       install_uv_macos  ?
 
-Enter Run   q Quit   ↑↓ Move   ←→ Choose
+Enter Run   s Save   q Quit   ↑↓ Move   ←→ Choose
 ```
 
 Use ↑/↓ to move and ←/→ to cycle choices. The tree updates immediately.
-Press **Enter** to execute or **q** to quit and keep changes. Redirected input
+Press **s** to save current choices and keep editing, **Enter** to execute,
+or **q** to quit and keep changes. One-time reruns stay unsaved. Redirected input
 or output uses numbered prompts instead, where an empty answer cancels.
 
 With `@done_when(check)`, a true result from `check(ctx)` marks the task as

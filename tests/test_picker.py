@@ -1,4 +1,5 @@
 import curses
+import json
 from unittest.mock import Mock
 
 import pytest
@@ -59,6 +60,27 @@ def test_tree_edit_quit_resume_and_run(terminal):
     assert not ppyy.decision_path().exists()
 
 
+def test_save_without_executing(terminal, tmp_path):
+    state = tmp_path / "choices"
+
+    def first(ctx):
+        pytest.fail()
+
+    def second(ctx):
+        pytest.fail()
+
+    @need_first(first, second, ask=True)
+    def tool(ctx):
+        pytest.fail()
+
+    terminal.getch.side_effect = [ord("s"), ord("q")]
+    execute_interactively(state_path=state)
+    assert json.loads(state.read_text()) == {ppyy._key(tool): ppyy._key(first)}
+    lines = [call[0][2] for call in terminal.addstr.call_args_list]
+    assert "s Save" in lines[1]
+    assert lines[3].startswith("Saved")
+
+
 def test_all_done(terminal):
     @done_when(lambda ctx: True)
     def done(ctx):
@@ -78,7 +100,7 @@ def test_scrolling_and_resize(terminal):
         curses.KEY_DOWN,
         10,
     ]
-    assert pick(terminal, lambda: rows, Mock(side_effect=AssertionError))
+    assert pick(terminal, lambda: rows, Mock(side_effect=AssertionError), Mock())
     lines = [call[0][2] for call in terminal.addstr.call_args_list]
     assert lines[0] == "> task  < [firs"
     assert lines[-1] == "> another"
@@ -193,7 +215,7 @@ def test_option_text_stays_aligned(terminal, selected):
         Row("  tool", ("skip", "github", "apt")),
     ]
     terminal.getch.side_effect = [ord("q")]
-    pick(terminal, lambda: rows, Mock())
+    pick(terminal, lambda: rows, Mock(), Mock())
     lines = [call[0][2] for call in terminal.addstr.call_args_list]
     assert lines[0].index("off") == lines[1].index("skip") == lines[2].index("skip")
     assert lines[0].index("on") == lines[1].index("uv") == lines[2].index("brew")
@@ -209,7 +231,7 @@ def test_section_gap_is_skipped_when_scrolling(terminal):
     ]
     terminal.getmaxyx.return_value = (4, 80)
     terminal.getch.side_effect = [curses.KEY_DOWN, curses.KEY_UP, ord("q")]
-    pick(terminal, lambda: rows, Mock())
+    pick(terminal, lambda: rows, Mock(), Mock())
     lines = [
         (call[0][0], call[0][2].split()[0]) for call in terminal.addstr.call_args_list
     ]
@@ -252,12 +274,12 @@ def test_section_toggle_controls_packages_and_files(terminal):
 
 def test_no_choices_still_allows_review(terminal):
     terminal.getch.side_effect = [10]
-    assert pick(terminal, lambda: [Row("task")], Mock())
+    assert pick(terminal, lambda: [Row("task")], Mock(), Mock())
     assert terminal.addstr.call_args_list[0][0][2] == "> task  ?"
 
 
 def test_empty_review(terminal):
-    assert not pick(terminal, list, Mock())
+    assert not pick(terminal, list, Mock(), Mock())
     terminal.getch.assert_not_called()
 
 

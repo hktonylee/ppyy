@@ -390,7 +390,7 @@ def execute_interactively(
                 select(target, options[selection])
             save(path, decisions)
 
-        if not curses.wrapper(pick, review, change):
+        if not curses.wrapper(pick, review, change, partial(save, path, decisions)):
             return
         save(path, decisions)
     elif not build(choose):
