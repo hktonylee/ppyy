@@ -564,3 +564,73 @@ def test_patch_if_exists_rechecks_target(catalog):
 def test_patch_if_exists_requires_one_source(kwargs):
     with pytest.raises(ValueError, match="exactly one"):
         files.patch_if_exists("config", marker="marker", section="Tools", **kwargs)
+
+
+def test_bind_mount_guards(catalog, monkeypatch, tmp_path):
+    plan, actions, _ = catalog
+    table = tmp_path / "fstab"
+    table.touch()
+    source = tmp_path / "src"
+    target = tmp_path / "dst"
+    run = Mock()
+    monkeypatch.setattr(files, "run", run)
+    plan.bind_mount("src", "dst", fstab=table, section="Tools")
+    row = actions["Bind dst"]
+    bind = row["bind"]
+    with pytest.raises(ValueError):
+        bind()
+    source.mkdir()
+    bind()
+    assert not target.exists()
+    target.symlink_to(source)
+    with pytest.raises(ValueError):
+        bind()
+    assert plan.bind_mount("src", "dst", fstab=table, section="Other") is None
+    target.unlink()
+    actions["dst"]["mkdir"]()
+    (target / "data").touch()
+    with pytest.raises(FileExistsError):
+        bind()
+    (target / "data").unlink()
+    valid = f"{source} {target} none defaults,bind 0 0\n"
+    for entry in (
+        f"/other {target} none bind 0 0\n",
+        f"{source} {target} none rbind 0 0\n",
+        valid + f"/other {target} none bind 0 0\n",
+    ):
+        table.write_text(entry)
+        assert not row["done"]()
+        with pytest.raises(FileExistsError):
+            bind()
+    table.write_text(valid)
+    assert row["done"]()
+    bind()
+    run.assert_not_called()
+    table.write_text(f"\n# {target} none bind 0 0\n/dev/x /mnt auto defaults 0 0")
+    assert not row["done"]()
+    bind()
+    run.assert_called_once_with(
+        "sudo",
+        "tee",
+        "-a",
+        table,
+        input=f"\n{source} {target} none bind 0 0\n",
+        text=True,
+    )
+
+
+def test_bind_mount_escaped_paths(catalog, monkeypatch, tmp_path):
+    plan, actions, _ = catalog
+    (tmp_path / "src dir").mkdir()
+    table = tmp_path / "fstab"
+    table.touch()
+    run = Mock()
+    monkeypatch.setattr(files, "run", run)
+    plan.bind_mount("src dir", "mount dir", fstab=table, section="Tools")
+    actions["mount dir"]["mkdir"]()
+    row = actions["Bind mount dir"]
+    row["bind"]()
+    entry = run.call_args[1]["input"]
+    assert r"src\040dir" in entry and r"mount\040dir" in entry
+    table.write_text(entry)
+    assert row["done"]()

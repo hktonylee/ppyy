@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from functools import partial
 from pathlib import Path
-from typing import Dict, Mapping, Optional, Sequence, Tuple, Union
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from . import Predicate, Task, command, item, run, run_powershell, setup
 from ._items import Action
@@ -181,6 +181,81 @@ class _Files:
         if target.parent in self.directories and not parent_ready(target):
             return
         target.mkdir(mode=mode, parents=True, exist_ok=True)
+
+    def bind_mount(
+        self,
+        src: _Path,
+        dst: _Path,
+        *,
+        fstab: _Path = "/etc/fstab",
+        section: Optional[str] = None,
+    ) -> Optional[Task]:
+        """Offer a persistent bind entry. Mount activation is separate."""
+        source = self.root / src
+        target = self.home / dst
+        if target.is_symlink():
+            return None
+        table = Path(fstab)
+        mount_dir = self.directory(dst, section=section)
+
+        def field(path: Path) -> str:
+            return str(path).translate(
+                str.maketrans(
+                    {
+                        "\\": r"\134",
+                        " ": r"\040",
+                        "\t": r"\011",
+                        "\n": r"\012",
+                    }
+                )
+            )
+
+        origin, mount = field(source), field(target)
+
+        def entries(content: str) -> List[bool]:
+            matches = []
+            for line in content.splitlines():
+                fields = line.split()
+                if (
+                    len(fields) >= 2
+                    and not fields[0].startswith("#")
+                    and fields[1] == mount
+                ):
+                    matches.append(
+                        len(fields) >= 4
+                        and fields[0] == origin
+                        and "bind" in fields[3].split(",")
+                    )
+            return matches
+
+        def done() -> bool:
+            return entries(table.read_text()) == [True]
+
+        def bind() -> None:
+            if not source.is_dir() or target.is_symlink():
+                raise ValueError(f"Invalid bind mount: {source} → {target}")
+            if not target.is_dir():
+                print(f"Skipping bind. Select mkdir for {target} first.")
+                return
+            content = table.read_text()
+            matches = entries(content)
+            if matches == [True]:
+                return
+            if matches or any(target.iterdir()):
+                raise FileExistsError(target)
+            separator = "\n" if content and not content.endswith("\n") else ""
+            run(
+                "sudo",
+                "tee",
+                "-a",
+                table,
+                input=f"{separator}{origin} {mount} none bind 0 0\n",
+                text=True,
+            )
+
+        return file_item(
+            f"Bind {dst}", section=section, done=done, need=[mount_dir], bind=bind
+        )
 
     def windows_link(
         self,
@@ -415,6 +490,7 @@ configure = _files.configure
 configure(root=Path("."), home=Path.home())
 
 directory = _files.directory
+bind_mount = _files.bind_mount
 link = _files.link
 windows_link = _files.windows_link
 hardlink = _files.hardlink

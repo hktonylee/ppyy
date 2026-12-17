@@ -133,6 +133,10 @@ pp.execute_interactively()
   Switching off a directory
   deselects its pending children. A conflicting regular file can be backed up as `.bak` before
   linking. Existing samples offer diff, replace, append, edit and patch.
+- `pp.files.bind_mount(src, dst, fstab="/etc/fstab")` offers directory creation
+  and a **bind** action. A matching source, destination and bind option earn ✓.
+  Existing symlinks are skipped. Conflicting entries and nonempty destinations
+  block new entries. Activating the mount remains a separate step.
 - On WSL, `pp.files.windows_link(src, dst)` offers a **show** action.
   It prints the PowerShell command. Use a trusted
   destination such as `r"$env:USERPROFILE\.wezterm.lua"`. The helper checks
