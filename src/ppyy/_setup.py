@@ -29,7 +29,6 @@ class _Action:
     parent: str
     name: str
     run: Action
-    managed: bool = False
     once: bool = False
 
 
@@ -221,45 +220,58 @@ def item(
     **actions: Action,
 ) -> Optional[_Row]:
     """Register actions in preference order, with skip first."""
-    return _register_item(
-        label,
-        actions,
-        section=section,
-        done=done,
-        need=need,
-        action_needs=action_needs,
-        identifier=identifier,
-    )
-
-
-def _register_item(
-    label: str,
-    actions: Mapping[str, Action],
-    *,
-    section: Optional[str],
-    done: Optional[Union[bool, Predicate]],
-    need: Sequence[Optional[Task]] = (),
-    identifier: Optional[str] = None,
-    action_needs: Optional[Mapping[str, Task]] = None,
-    once: Sequence[str] = (),
-    managed: Sequence[str] = (),
-) -> Optional[_Row]:
-    if not actions:
-        return None
-    section = _section_path(section)
-    row = _Row(f"{section} / {identifier or label}", label)
-    options = []
+    tasks = []
     for name, action in actions.items():
-        option = _Action(
-            row.key, name, action, managed=name in managed, once=name in once
-        )
+        required = [*need]
         if action_needs and name in action_needs:
-            _setups[option] = _Setup(need=(action_needs[name],))
-        options.append(option)
-    return setup(
-        label,
-        section=section,
-        need=need,
-        need_first=options,
-        done_when=done if callable(done) or done is None else lambda: bool(done),
-    )(row)
+            required.append(action_needs[name])
+
+        @setup(
+            label,
+            section=section,
+            identifier=identifier,
+            action=name,
+            need=required,
+            done_when=done if callable(done) or done is None else lambda: done,
+        )
+        def run(action: Action = action) -> None:
+            action()
+
+        tasks.append(run)
+
+    return _group(tasks)
+
+
+def _group(tasks: Sequence[Action]) -> Optional[_Row]:
+    """Keep helper choices together even for non-interactive execute()."""
+    if not tasks:
+        return None
+    row = _combine(tasks, _setups)
+    for task in tasks:
+        del _setups[task]
+    return row
+
+
+def _combine(tasks: Sequence[Task], grouped: Dict[Task, _Setup]) -> _Row:
+    key = _key(tasks[0])
+    row = _Row(key, _name(tasks[0]))
+    first = _setups[tasks[0]]
+    group = _Setup(section=first.section, label=first.label, optional=True, ask=True)
+    grouped[row] = group
+    for task in tasks:
+        spec = _setups[task]
+        name = spec.action
+        if not name:
+            raise ValueError(f"Cannot combine need_first with other rows for {key}")
+        if any(_name(option) == name for option in group.need_first):
+            raise ValueError(f"Duplicate action {name} for {key}")
+        option = spec.need_first[0]
+        group.need_first += (option,)
+        grouped[option] = _Setup(
+            conditions=spec.conditions,
+            need=spec.need,
+            done_when=group.done_when,
+        )
+        if spec.done_when:
+            group.done_when.append(spec.completed_if_enabled)
+    return row

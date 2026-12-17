@@ -6,9 +6,8 @@ from functools import partial
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
-from . import _setup
 from ._commands import run, run_powershell
-from ._setup import Action, Predicate, Task, item, setup
+from ._setup import Action, Predicate, Task, setup
 from .platform import is_wsl
 
 _Path = Union[str, Path]
@@ -151,21 +150,22 @@ def directory(
         and target not in _directories
         and (not target.exists() or target.is_dir())
     ):
-        _directories[target] = item(
+
+        @setup(
             str(path),
             section=section,
-            done=target.is_dir,
+            action="mkdir",
+            done_when=target.is_dir,
             need=_parent(target),
-            mkdir=partial(_make_directory, target, mode),
         )
+        def mkdir() -> None:
+            if target.parent in _directories and not parent_ready(target):
+                return
+            target.mkdir(mode=mode, parents=True, exist_ok=True)
+
+        _directories[target] = mkdir
 
     return _directories.get(target)
-
-
-def _make_directory(target: Path, mode: int) -> None:
-    if target.parent in _directories and not parent_ready(target):
-        return
-    target.mkdir(mode=mode, parents=True, exist_ok=True)
 
 
 def bind_mount(
@@ -216,6 +216,9 @@ def bind_mount(
     def done() -> bool:
         return entries(table.read_text()) == [True]
 
+    @setup(
+        f"Bind {dst}", section=section, action="bind", done_when=done, need=[mount_dir]
+    )
     def bind() -> None:
         if not source.is_dir() or target.is_symlink():
             raise ValueError(f"Invalid bind mount: {source} → {target}")
@@ -238,7 +241,7 @@ def bind_mount(
             text=True,
         )
 
-    return item(f"Bind {dst}", section=section, done=done, need=[mount_dir], bind=bind)
+    return bind
 
 
 def windows_link(
@@ -310,7 +313,6 @@ def link(
         raise ValueError("Named choices require symbolic links")
     path, sources = _sources(src, dst, choices, "hardlink" if hard else "link")
     target = _home / path
-    actions: Dict[str, Action]
 
     def linked_source() -> Optional[Path]:
         if target.is_symlink() == hard:
@@ -327,34 +329,50 @@ def link(
     if target.is_symlink() and current is None:
         return
 
+    def done() -> bool:
+        return linked_source() is not None
+
     if current is not None or not target.exists():
         if current is None:
             directory(path.parent, section=section)
-        actions = {
-            name: partial(link_to, source, target, hard)
-            for name, source in sources.items()
-        }
-    elif target.is_file() and not hard:
-        actions = {
-            ("backup_" + name if choices else "backup_and_link"): partial(
-                replace_link, source, target
+        for name, source in sources.items():
+
+            @setup(
+                str(path),
+                section=section,
+                action=name,
+                done_when=done,
+                need=_parent(target),
             )
-            for name, source in sources.items()
-        }
+            def create(source: Path = source) -> None:
+                link_to(source, target, hard)
+
+    elif target.is_file() and not hard:
+        for name, source in sources.items():
+
+            @setup(
+                str(path),
+                section=section,
+                action="backup_" + name if choices else "backup_and_link",
+                done_when=done,
+                need=_parent(target),
+                once=True,
+            )
+            def backup(source: Path = source) -> None:
+                replace_link(source, target)
+
     elif choices is None and not hard and target.is_dir() and not any(target.iterdir()):
-        actions = {
-            "replace_empty_dir": partial(replace_empty_dir, sources["link"], target)
-        }
-    else:
-        return
-    _setup._register_item(
-        str(path),
-        actions,
-        section=section,
-        done=lambda: linked_source() is not None,
-        once=tuple(actions) if current is None and target.exists() else (),
-        need=_parent(target),
-    )
+
+        @setup(
+            str(path),
+            section=section,
+            action="replace_empty_dir",
+            done_when=done,
+            need=_parent(target),
+            once=True,
+        )
+        def replace() -> None:
+            replace_empty_dir(sources["link"], target)
 
 
 def patch_if_exists(
@@ -380,18 +398,19 @@ def patch_if_exists(
     def done() -> bool:
         return target.exists() and snippet.rstrip() in target.read_text()
 
+    @setup(
+        target.name,
+        identifier=identifier or str(dst),
+        section=section,
+        action="patch",
+        done_when=done,
+        need=need,
+    )
     def patch() -> None:
         if target.exists():
             inject(target, marker, snippet, before)
 
-    return item(
-        target.name,
-        identifier=identifier or str(dst),
-        section=section,
-        done=done,
-        need=need,
-        patch=patch,
-    )
+    return patch
 
 
 def copy_sample(

@@ -1048,6 +1048,23 @@ def test_vimdiff_conflict_opens_sample_and_target_once(
     assert ppyy._decisions.load(state) == {"Files / config (conflict)": "skip"}
 
 
+def test_named_link_backup_runs_once(terminal, tmp_path):
+    ppyy.files.configure(root=tmp_path, home=tmp_path)
+    target = tmp_path / "config"
+    target.write_text("local")
+    choices = {"minimal": "small", "full": "large"}
+    for path in choices.values():
+        (tmp_path / path).touch()
+    ppyy.files.link(dst="config", section="Files", choices=choices)
+    state = tmp_path / "state.yaml"
+    ppyy._decisions.save(state, {"Files / config": "backup_minimal"})
+    terminal.getch.side_effect = [10]
+    execute_interactively(state_path=state)
+    assert target.samefile(tmp_path / "small")
+    assert (tmp_path / "config.bak").read_text() == "local"
+    assert ppyy._decisions.load(state) == {"Files / config": "skip"}
+
+
 def test_consumed_choice_saved_before_later_failure(terminal, tmp_path):
     files = ppyy.files
     files.configure(root=tmp_path, home=tmp_path)

@@ -1,12 +1,12 @@
 """Declare package managers and per-package installation choices."""
 
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import Callable, Dict, List, Optional, Sequence, Tuple, TypeVar
 
 from . import _setup
-from ._setup import Action, Predicate, Task, _Action, _Setup
+from ._setup import Action, Predicate, Task, _Action, _Setup, setup
 
 _Installer = TypeVar("_Installer", bound=Callable[..., object])
 
@@ -60,32 +60,35 @@ def _resolve(
             labels.setdefault(spec.label, []).append(task)
 
     result = setups.copy()
-    for spec in setups.values():
-        for option in spec.need_first:
-            if not isinstance(option, _Action) or not option.managed:
-                continue
-            manager = _managers.get(option.name)
-            if manager is None:
-                raise ValueError(f"Unknown package manager: {option.name}")
-            required = []
-            for label in manager.need:
-                matches = labels.get(label, [])
-                if len(matches) != 1:
-                    raise ValueError(
-                        f"Manager {option.name} requires a unique setup label "
-                        f"{label!r}, found {len(matches)}"
-                    )
-                required.append(matches[0])
-            result[option] = _Setup(
-                need=tuple(required),
-                conditions=manager.conditions,
-                done_when=spec.done_when,
-            )
+    for option, method in setups.items():
+        if not isinstance(option, _Action) or not isinstance(option.run, _Install):
+            continue
+        manager = _managers.get(option.name)
+        if manager is None:
+            raise ValueError(f"Unknown package manager: {option.name}")
+        required = []
+        for label in manager.need:
+            matches = labels.get(label, [])
+            if len(matches) != 1:
+                raise ValueError(
+                    f"Manager {option.name} requires a unique setup label "
+                    f"{label!r}, found {len(matches)}"
+                )
+            required.append(matches[0])
+        result[option] = replace(method, need=method.need + tuple(required))
     return result
 
 
-def _install(name: str, args: Tuple[str, ...]) -> None:
-    _managers[name].install(*args)
+@dataclass(eq=False)
+class _Install:
+    name: str
+    args: Tuple[str, ...]
+
+    def available(self) -> bool:
+        return _managers[self.name].available()
+
+    def __call__(self) -> None:
+        _managers[self.name].install(*self.args)
 
 
 def package(
@@ -99,10 +102,9 @@ def package(
     """Offer managers in keyword order. Ellipsis uses the first binary alias."""
     aliases = binary.split(",")
     actions: Dict[str, Action] = {}
-    managed = []
     for name, value in methods.items():
         if callable(value):
-            actions[name] = value
+            actions[name] = partial(value)
             continue
         args: Tuple[str, ...]
         if value is ...:
@@ -115,23 +117,19 @@ def package(
             raise TypeError(
                 f"{name} expects ..., a string, a list of strings or a callable"
             )
-        managed.append(name)
-        actions[name] = partial(_install, name, args)
+        actions[name] = _Install(name, args)
 
     def installed() -> bool:
         return any(shutil.which(name) for name in aliases)
 
-    row = _setup._register_item(
-        binary,
-        actions,
-        section=section,
-        done=installed if done_when is None else done_when,
-        need=need,
-        managed=managed,
-    )
-    # Completed packages still need a method available on this platform.
-    if row and len(managed) == len(actions):
-        _setup._setups[row].conditions.append(
-            lambda: any(_managers[name].available() for name in managed)
-        )
-    return row
+    for name, action in actions.items():
+        setup(
+            binary,
+            section=section,
+            action=name,
+            need=need,
+            enabled=action.available if isinstance(action, _Install) else None,
+            done_when=installed if done_when is None else done_when,
+        )(action)
+
+    return _setup._group(list(actions.values()))

@@ -5,7 +5,7 @@ from functools import lru_cache
 from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from . import _setup, packages
-from ._setup import Task, _Action, _key, _name, _Row, _Setup
+from ._setup import Task, _Action, _key, _name, _Setup
 
 
 def _eligibility(
@@ -144,32 +144,12 @@ def _picker_setups() -> Dict[Task, _Setup]:
 
     aliases: Dict[Task, Task] = {}
     grouped: Dict[Task, _Setup] = {}
-    for key, tasks in rows.items():
+    for tasks in rows.values():
         if len(tasks) == 1:
             continue
-        row = _Row(key, _name(tasks[0]))
-        first = _setup._setups[tasks[0]]
-        group = _Setup(
-            section=first.section, label=first.label, optional=True, ask=True
-        )
-        grouped[row] = group
+        row = _setup._combine(tasks, grouped)
         for task in tasks:
-            spec = _setup._setups[task]
-            name = spec.action
-            if not name:
-                raise ValueError(f"Cannot combine need_first with other rows for {key}")
-            if any(_name(option) == name for option in group.need_first):
-                raise ValueError(f"Duplicate action {name} for {key}")
             aliases[task] = row
-            option = spec.need_first[0]
-            group.need_first += (option,)
-            grouped[option] = _Setup(
-                conditions=spec.conditions,
-                need=spec.need,
-                done_when=group.done_when,
-            )
-            if spec.done_when:
-                group.done_when.append(spec.completed_if_enabled)
 
     if not aliases:
         return _setup._setups

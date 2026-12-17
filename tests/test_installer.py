@@ -121,6 +121,35 @@ def test_item_action_needs(managers):
     assert [args for args, _ in managers.call_args_list] == [("runtime",), ("app",)]
 
 
+def test_item_falls_back_when_action_dependency_is_disabled(managers):
+    @ppyy.setup("runtime", section="Tools", enabled=lambda: False)
+    def runtime():
+        pytest.fail()
+
+    task = item(
+        "app",
+        section="Tools",
+        identifier="my-app",
+        action_needs={"first": runtime},
+        first=lambda: pytest.fail(),
+        second=managers,
+    )
+    assert ppyy._setup._key(task) == "Tools / my-app"
+    ppyy.execute(task)
+    managers.assert_called_once_with()
+
+
+def test_package_reuses_callable_without_changing_its_setup(managers):
+    @ppyy.setup("local", section="Tools")
+    def install():
+        managers("install")
+
+    task = ppyy.package("app", section="Tools", first=install, second=install)
+    ppyy.execute(task)
+    assert ppyy._setup._key(install) == "Tools / local"
+    managers.assert_called_once_with("install")
+
+
 def test_package_availability_and_preference(managers):
     enabled = False
 
@@ -236,18 +265,16 @@ def test_configure_files(tmp_path, monkeypatch):
 def catalog(tmp_path, monkeypatch):
     actions = {}
 
-    def capture(label, methods, *, done, **options):
-        actions[label] = dict(methods, done=done)
-
     def capture_setup(label, *, action, done_when, **options):
         def register(fn):
-            actions.setdefault(label, {"done": done_when})[action] = fn
+            row = actions.setdefault(label, {})
+            row["done"] = done_when
+            row[action] = fn
             return fn
 
         return register
 
     monkeypatch.setattr(files, "setup", capture_setup)
-    monkeypatch.setattr(ppyy._setup, "_register_item", capture)
     source = tmp_path / "source"
     source.write_text("sample")
     files.configure(root=tmp_path, home=tmp_path)
