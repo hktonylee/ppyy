@@ -22,7 +22,7 @@ from typing import (
     Union,
 )
 
-from . import _items, packages
+from . import _items, packages, platform
 from ._decisions import decision_path, load, save
 from ._items import item
 from ._picker import Row, pick
@@ -32,9 +32,11 @@ __all__ = [
     "command",
     "execute",
     "execute_interactively",
+    "files",
     "item",
     "package",
     "package_manager",
+    "platform",
     "predicate",
     "run",
     "run_powershell",
@@ -647,3 +649,7 @@ def execute_interactively(*, state_path: Optional[Path] = None) -> None:
     if state_path is None:
         with suppress(FileNotFoundError):
             path.unlink()
+
+
+# File helpers import the task decorators and command helpers defined above.
+from . import files

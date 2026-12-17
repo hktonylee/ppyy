@@ -57,50 +57,52 @@ section and label pairs so saved choices survive changes to the menu.
 from pathlib import Path
 from shutil import which
 
-from ppyy import command, execute_interactively, item, package, package_manager, run, setup_section
-from ppyy.files import Files
-from ppyy.platform import is_macos, is_ubuntu
+import ppyy as pp
 
-files = Files(Path(__file__).resolve().parent, Path.home())
+pp.files.configure(root=Path(__file__).resolve().parent, home=Path.home())
 
-@package_manager("uv", need=["uv"])
+
+@pp.package_manager("uv", need=["uv"])
 def uv_manager(*args):
-    run("uv", "tool", "install", *args)
+    pp.run("uv", "tool", "install", *args)
 
 
-@package_manager("brew", enabled=is_macos)
+@pp.package_manager("brew", enabled=pp.platform.is_macos)
 def brew_manager(*args):
-    run("brew", "install", "--no-ask", "--", *args)
+    pp.run("brew", "install", "--no-ask", "--", *args)
 
 
-@package_manager("apt", enabled=is_ubuntu)
+@pp.package_manager("apt", enabled=pp.platform.is_ubuntu)
 def apt_manager(*args):
-    run("sudo", "apt-get", "install", "-y", "--", *args)
+    pp.run("sudo", "apt-get", "install", "-y", "--", *args)
 
 
-@setup_section("Tools")
+@pp.setup_section("Tools")
 def tools():
-    @setup_section("Python")
+    @pp.setup_section("Python")
     def python():
-        item("uv", done=lambda: which("uv") is not None,
-             pipx=command("pipx", "install", "uv"))
-        package("ipython", uv=...)
-        package("imgcat", uv=["--with=Pillow", "imgcat"])
+        pp.item(
+            "uv",
+            done=lambda: which("uv") is not None,
+            pipx=pp.command("pipx", "install", "uv"),
+        )
+        pp.package("ipython", uv=...)
+        pp.package("imgcat", uv=["--with=Pillow", "imgcat"])
 
-    @setup_section("CLI")
+    @pp.setup_section("CLI")
     def cli():
-        package("rg", brew="ripgrep", apt="ripgrep")
-        package("gsed", brew="gnu-sed")
+        pp.package("rg", brew="ripgrep", apt="ripgrep")
+        pp.package("gsed", brew="gnu-sed")
 
 
-@setup_section("Shell")
+@pp.setup_section("Shell")
 def shell():
-    files.directory(".config/shell")
-    files.link("aliases", ".config/shell/aliases")
-    files.copy_sample("profile.sample", ".profile", private=True)
+    pp.files.directory(".config/shell")
+    pp.files.link("aliases", ".config/shell/aliases")
+    pp.files.copy_sample("profile.sample", ".profile", private=True)
 
 
-execute_interactively()
+pp.execute_interactively()
 ```
 
 - `item` accepts a boolean or a zero-argument predicate for `done`. Omit it for unknown status.
@@ -122,13 +124,14 @@ execute_interactively()
 - `ppyy.platform` provides `is_macos`, `is_linux`, `is_ubuntu` and `is_wsl`. Call them directly
   or pass them to `@setup`. Use `is_ubuntu(before="24.04")` to match known Ubuntu
   releases strictly older than 24.04.
-- `Files(root, home)` resolves sources under `root` and destinations under
-  `home`. You can also import `directory`, `link`, `hardlink` and `copy_sample`
-  from `ppyy.files` for the default working directory and home directory.
+- Call `pp.files.configure(root=ROOT, home=HOME)` before declaring file tasks.
+  Sources resolve under `root` and destinations under `home`. Defaults are
+  the working directory and the user's home directory. Configuration is
+  shared across the module. Calling it again resets directory dependencies.
   Links and copies select missing directory tasks. Switching off a directory
   deselects its pending children. A conflicting regular file can be backed up as `.bak` before
   linking. Existing samples offer diff, replace, append, edit and patch.
-- On WSL, `files.windows_link(src, dst)` offers a **show** action.
+- On WSL, `pp.files.windows_link(src, dst)` offers a **show** action.
   It prints the PowerShell command. Use a trusted
   destination such as `r"$env:USERPROFILE\.wezterm.lua"`. The helper checks
   the existing link and leaves creation to the user.
@@ -141,12 +144,12 @@ Pass `choices` instead of `src` to offer several sources for one destination.
 The picker lists them in mapping order after **skip**.
 
 ```python
-files.link(
+pp.files.link(
     section="Tmux",
     dst=".tmux_mouse.conf",
     choices={"new": "tmux/mouse_new.conf", "old": "tmux/mouse_old.conf"},
 )
-files.copy_sample(
+pp.files.copy_sample(
     section="Tmux",
     dst=".tmux.conf",
     choices={"minimal": "tmux/minimal.conf", "full": "tmux/full.conf"},

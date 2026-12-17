@@ -145,12 +145,13 @@ def _windows_link_done(source: Path, dst: str) -> bool:
     return True
 
 
-class Files:
+class _Files:
     """Register file choices relative to a source directory and target home."""
 
-    def __init__(self, root: Path, home: Path) -> None:
-        self.root = root.absolute()
-        self.home = home
+    def configure(self, *, root: _Path, home: _Path) -> None:
+        """Set paths before declaring file tasks and reset directory dependencies."""
+        self.root = Path(root).absolute()
+        self.home = Path(home)
         self.directories: Dict[Path, Optional[Task]] = {}
 
     def _parent(self, target: Path) -> Sequence[Task]:
@@ -377,7 +378,10 @@ class Files:
         )
 
 
-_files = Files(Path("."), Path.home())
+_files = _Files()
+configure = _files.configure
+configure(root=Path("."), home=Path.home())
+
 directory = _files.directory
 link = _files.link
 windows_link = _files.windows_link

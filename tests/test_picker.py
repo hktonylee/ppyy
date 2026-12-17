@@ -681,14 +681,13 @@ def test_numbered_prerequisite_confirmation(terminal, monkeypatch, tmp_path, cap
 
 
 def test_optional_file_dependencies(terminal, tmp_path):
-    from ppyy.files import Files
 
-    files = Files(tmp_path, tmp_path)
+    ppyy.files.configure(root=tmp_path, home=tmp_path)
     source = tmp_path / "sample"
     source.write_text("sample")
-    files.directory("folder", section="Files")
-    files.copy_sample(source, "folder/sub/file", section="Files")
-    files.link(source, "folder/sub/link", section="Files")
+    ppyy.files.directory("folder", section="Files")
+    ppyy.files.copy_sample(source, "folder/sub/file", section="Files")
+    ppyy.files.link(source, "folder/sub/link", section="Files")
     terminal.getch.side_effect = [curses.KEY_DOWN] * 3 + [
         curses.KEY_RIGHT,
         curses.KEY_DOWN,
@@ -888,11 +887,10 @@ def test_grouped_action_as_prerequisite(terminal):
 def test_section_helpers_share_picker_paths_and_requirements(
     terminal, tmp_path, monkeypatch
 ):
-    from ppyy.files import Files
     from ppyy.packages import package
 
     monkeypatch.setattr("shutil.which", lambda name: None)
-    files = Files(tmp_path, tmp_path)
+    ppyy.files.configure(root=tmp_path, home=tmp_path)
 
     @ppyy.package_manager("cargo", need=["cargo"])
     def cargo_manager(*args):
@@ -907,7 +905,7 @@ def test_section_helpers_share_picker_paths_and_requirements(
         @ppyy.setup_section("CLI")
         def cli():
             package("fd", cargo="fd-find")
-            files.link("source", ".config/link")
+            ppyy.files.link("source", ".config/link")
             ppyy.item("extra", install=lambda: pytest.fail())
 
     state = tmp_path / "state.yaml"

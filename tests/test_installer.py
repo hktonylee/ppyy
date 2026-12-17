@@ -200,6 +200,27 @@ def test_invalid_manager_declarations(managers):
     managers.assert_not_called()
 
 
+def test_configure_files(tmp_path, monkeypatch):
+    from ppyy.files import directory, link
+
+    monkeypatch.setattr(ppyy, "_setups", {})
+    home = tmp_path / "home"
+    home.mkdir()
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "source").touch()
+    ppyy.files.configure(root=tmp_path, home=home)
+    first = directory("dir", section="Old")
+    ppyy.files.configure(root=root, home=home)
+    second = directory("dir", section="New")
+    assert first is not second
+    link("source", "dir/link", section="New")
+    task = next(task for task in ppyy._setups if task.__name__ == "dir/link")
+    assert ppyy._setups[task].need == (second,)
+    ppyy.execute(task)
+    assert (home / "dir/link").samefile(root / "source")
+
+
 @pytest.fixture
 def catalog(tmp_path, monkeypatch):
     actions = {}
@@ -210,7 +231,8 @@ def catalog(tmp_path, monkeypatch):
     monkeypatch.setattr(files, "item", capture)
     source = tmp_path / "source"
     source.write_text("sample")
-    return files.Files(tmp_path, tmp_path), actions, source
+    files.configure(root=tmp_path, home=tmp_path)
+    return files, actions, source
 
 
 def test_directories_and_links(catalog):
@@ -247,7 +269,8 @@ def test_symlink_completion_is_live(tmp_path, monkeypatch, directory):
     source = tmp_path / "source"
     source.mkdir() if directory else source.touch()
     target = tmp_path / "link"
-    files.Files(tmp_path, tmp_path).link(source, "link", section="Config")
+    files.configure(root=tmp_path, home=tmp_path)
+    files.link(source, "link", section="Config")
     task = next(task for task, spec in ppyy._setups.items() if spec.optional)
     (done,) = ppyy._setups[task].done_when
     assert not done()
@@ -461,9 +484,8 @@ def test_windows_link_preview(tmp_path, monkeypatch, capsys):
     convert = Mock(return_value=Mock(stdout="C:/user's home/config\n"))
     monkeypatch.setattr(files, "run", convert)
     assert files.windows_link == files._files.windows_link
-    files.Files(tmp_path, tmp_path).windows_link(
-        "config", r"$env:USERPROFILE\config", section="Tools"
-    )
+    files.configure(root=tmp_path, home=tmp_path)
+    files.windows_link("config", r"$env:USERPROFILE\config", section="Tools")
     (task,) = ppyy._setups
     eligible, _ = ppyy._eligibility()
     assert not eligible(task)
