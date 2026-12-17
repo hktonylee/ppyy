@@ -137,9 +137,7 @@ def test_package_priority_and_commands(monkeypatch):
         ("cask", ("brew", "install", "--no-ask", "--cask", "--", "app")),
     ):
         options[method]()
-        run.assert_called_with(
-            args, check=True, stdin=subprocess.DEVNULL, start_new_session=True
-        )
+        run.assert_called_with(args, check=True)
     monkeypatch.setattr(platform, "is_macos", lambda: False)
     monkeypatch.setattr(platform, "is_ubuntu", lambda: True)
     packages.package("CLI", "tool", brew="tool", apt="tool", cask="app")
@@ -148,18 +146,7 @@ def test_package_priority_and_commands(monkeypatch):
     assert list(options) == ["done", "need", "action_needs", "apt"]
     options["apt"]()
     run.assert_called_with(
-        (
-            "sudo",
-            "-n",
-            "DEBIAN_FRONTEND=noninteractive",
-            "apt-get",
-            "install",
-            "-y",
-            "--",
-            "tool",
-        ),
-        check=True,
-        stdin=subprocess.DEVNULL,
+        ("sudo", "apt-get", "install", "-y", "--", "tool"), check=True
     )
 
 

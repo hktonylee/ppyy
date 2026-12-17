@@ -86,9 +86,9 @@ execute_interactively()
   Ubuntu apt or macOS Homebrew and casks. Pass custom actions as callables.
   Use `managers={"uv": install_uv}` to select a manager only for its own
   installation method. Use `need` for prerequisites shared by every method.
-  Built-in installers run unattended. If an install requires privileges,
-  arrange authorization before execution. A command that needs a password
-  fails without prompting. Custom actions control their own input.
+  Installers inherit standard input and the terminal. APT uses `-y` and
+  Homebrew uses `--no-ask` for routine confirmations. Commands such as
+  `sudo` can still prompt for credentials.
 - `ppyy.platform` provides `is_macos`, `is_linux`, `is_ubuntu` and `is_wsl`. Call them directly
   or pass them to `@setup`. Use `is_ubuntu(before="24.04")` to match known Ubuntu
   releases strictly older than 24.04.

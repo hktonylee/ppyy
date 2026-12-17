@@ -1,17 +1,10 @@
 """Register package installers in preference order."""
 
 import shutil
-import subprocess
-from functools import partial
 from typing import Dict, Mapping, Optional, Sequence
 
-from . import Task, item, platform, run
+from . import Task, command, item, platform
 from ._items import Action
-
-
-def _install(*args: str) -> Action:
-    # Keep installers from reading stdin or opening the picker's terminal.
-    return partial(run, *args, stdin=subprocess.DEVNULL, start_new_session=True)
 
 
 def package(
@@ -31,29 +24,18 @@ def package(
     installed = any(shutil.which(name) for name in binary.split(","))
     methods: Dict[str, Action] = {}
     if cargo:
-        methods["cargo"] = _install("cargo", "install", "--", cargo)
+        methods["cargo"] = command("cargo", "install", "--", cargo)
     if uv:
-        methods["uv"] = _install("uv", "tool", "install", *uv.split())
+        methods["uv"] = command("uv", "tool", "install", *uv.split())
     if "npm" in extra:
         methods["npm"] = extra.pop("npm")
     methods.update(extra)
     if apt and platform.is_ubuntu():
-        methods["apt"] = partial(
-            run,
-            "sudo",
-            "-n",
-            "DEBIAN_FRONTEND=noninteractive",
-            "apt-get",
-            "install",
-            "-y",
-            "--",
-            apt,
-            stdin=subprocess.DEVNULL,
-        )
+        methods["apt"] = command("sudo", "apt-get", "install", "-y", "--", apt)
     if brew and platform.is_macos():
-        methods["brew"] = _install("brew", "install", "--no-ask", "--", brew)
+        methods["brew"] = command("brew", "install", "--no-ask", "--", brew)
     if cask and platform.is_macos():
-        methods["cask"] = _install("brew", "install", "--no-ask", "--cask", "--", cask)
+        methods["cask"] = command("brew", "install", "--no-ask", "--cask", "--", cask)
     return item(
         section,
         binary,
