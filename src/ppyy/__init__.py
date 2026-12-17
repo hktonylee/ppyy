@@ -237,7 +237,7 @@ Choose = Callable[[Task, List[Task]], Optional[Task]]
 def _plan(
     roots: Sequence[Task],
     eligible: Callable[[Task], bool],
-    finished: Callable[[Task], bool],
+    satisfied: Set[Task],
     graph: Dict[Task, List[Task]],
     choose: Optional[Choose] = None,
 ) -> Optional[List[Task]]:
@@ -251,7 +251,7 @@ def _plan(
         if task in planned:
             return True
         planned.add(task)
-        if finished(task):
+        if task in satisfied:
             return True
 
         active.add(task)
@@ -287,7 +287,6 @@ def _run_plan(
     roots: Sequence[Task],
     graph: Dict[Task, List[Task]],
     ctx: Context,
-    satisfied: Set[Task],
 ) -> None:
     """Run the reviewed choices, skipping work completed since planning."""
     visited: Set[Task] = set()
@@ -296,10 +295,7 @@ def _run_plan(
         if task in visited or task not in graph:
             return
         visited.add(task)
-        # Only explicit reinstall choices put an already satisfied task in the plan.
-        checks = (
-            () if task in satisfied else _rules.get(task, _Rule()).completion_checks
-        )
+        checks = _rules.get(task, _Rule()).completion_checks
         for dependency in graph[task]:
             if any(check(ctx) for check in checks):
                 return
@@ -319,8 +315,8 @@ def execute(task: Task, ctx: Optional[Context] = None) -> None:
     if not eligible(task):
         raise ValueError(f"No eligible path for {task.__name__}")
     graph: Dict[Task, List[Task]] = {}
-    _plan([task], eligible, satisfied.__contains__, graph)
-    _run_plan([task], graph, ctx, satisfied)
+    _plan([task], eligible, satisfied, graph)
+    _run_plan([task], graph, ctx)
 
 
 def execute_interactively(
@@ -369,14 +365,14 @@ def execute_interactively(
     graph: Dict[Task, List[Task]] = {}
     automatic: Dict[str, str] = {}
 
-    def build(selector: Choose, finished: Callable[[Task], bool]) -> bool:
+    def build(selector: Choose) -> bool:
         graph.clear()
         automatic.clear()
         skipped: Set[Task] = set()
         selections: Dict[Task, Task] = {}
         for task in roots:
             rule = _rules[task]
-            if rule.optional and not finished(task):
+            if rule.optional and task not in satisfied:
                 options = list(filter(eligible, rule.alternatives))
                 choice = selector(task, [_items.skip] + options)
                 if choice is None:
@@ -399,7 +395,7 @@ def execute_interactively(
             return selections.get(task) or selector(task, options)
 
         active[:] = [task for task in roots if task not in skipped]
-        steps = _plan(active, eligible, finished, graph, resolve)
+        steps = _plan(active, eligible, satisfied, graph, resolve)
         if steps is None:
             return False
         plan[:] = steps
@@ -409,55 +405,15 @@ def execute_interactively(
     if interactive:
         choices: Dict[Task, Tuple[List[Task], int]] = {}
 
-        def skip(ctx: Context) -> None:
-            """Leave a completed task out of this run."""
-
-        @lru_cache(maxsize=None)
-        def rerun_options(task: Task) -> List[Task]:
-            rule = _rules[task]
-            if not all(check(ctx) for check in rule.conditions) or not all(
-                map(eligible, rule.required)
-            ):
-                return []
-            actions = (
-                rule.alternatives[1:]
-                if rule.section and not rule.optional
-                else rule.alternatives
-            )
-            return list(filter(eligible, actions))
-
-        def decision_key(task: Task) -> str:
-            # A first install must not count as a request to reinstall.
-            return ("rerun:" if task in satisfied else "") + _key(task)
-
-        def remember(task: Task, option: Task) -> None:
-            key = decision_key(task)
-            if option is skip:
-                decisions.pop(key, None)
-            else:
-                decisions[key] = _key(option)
-
         def preview(parent: Task, options: List[Task]) -> Task:
-            if parent in choices:
-                actions, index = choices[parent]
-                return actions[index]
-            key = decision_key(parent)
+            key = _key(parent)
             selected = next(
                 (task for task in options if _key(task) == decisions.get(key)),
                 options[0],
             )
             choices[parent] = (options, options.index(selected))
-            remember(parent, selected)
+            decisions[key] = _key(selected)
             return selected
-
-        def finished(task: Task) -> bool:
-            if task not in satisfied:
-                return False
-            if _rules[task].ask:
-                actions = rerun_options(task)
-                if actions:
-                    return preview(task, [skip] + actions) is skip
-            return True
 
         targets: List[Union[Task, str]] = []
         groups: Dict[str, List[Task]] = {}
@@ -478,7 +434,7 @@ def execute_interactively(
 
         def review() -> List[Row]:
             choices.clear()
-            build(preview, finished)
+            build(preview)
             targets.clear()
             groups.clear()
             rows: List[Row] = []
@@ -513,7 +469,7 @@ def execute_interactively(
                             children[section].append(name)
                             children[name] = []
                             items[name] = Row(part, header=True)
-                        if row.options and (task not in satisfied or row.selected):
+                        if row.options:
                             groups[name].append(task)
                         section = name
                 layout[depth + 1] = (section, indent + 1)
@@ -550,21 +506,18 @@ def execute_interactively(
                 for member in groups[target]:
                     options, current = choices[member]
                     selected = max(1, current) if selection else 0
-                    remember(member, options[selected])
+                    decisions[_key(member)] = _key(options[selected])
             else:
                 options, _ = choices[target]
-                remember(target, options[selection])
+                decisions[_key(target)] = _key(options[selection])
             if not selection:
                 # Explicitly switching off a requirement also deselects its users.
                 disabled = set(groups[target]) if isinstance(target, str) else {target}
                 for task in plan:
-                    if any(
-                        child in disabled and child not in satisfied
-                        for child in graph[task]
-                    ):
+                    if any(child in disabled for child in graph[task]):
                         disabled.add(task)
                         if _rules.get(task, _Rule()).optional:
-                            remember(task, skip if task in satisfied else _items.skip)
+                            decisions[_key(task)] = _key(_items.skip)
 
         def persist() -> None:
             save(path, {**decisions, **automatic})
@@ -572,7 +525,7 @@ def execute_interactively(
         if not curses.wrapper(pick, review, change, persist):
             return
         persist()
-    elif not build(choose, satisfied.__contains__):
+    elif not build(choose):
         return
     elif automatic or (state_path is not None and reused):
         prompt = (
@@ -586,7 +539,7 @@ def execute_interactively(
         if automatic:
             save(path, {**decisions, **automatic})
 
-    _run_plan(active, graph, ctx, satisfied)
+    _run_plan(active, graph, ctx)
     if state_path is None:
         with suppress(FileNotFoundError):
             path.unlink()

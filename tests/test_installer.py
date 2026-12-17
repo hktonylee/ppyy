@@ -52,8 +52,6 @@ def test_readable_state_round_trip(tmp_path):
         == """{
   "Basic / rg": "cargo",
   "Shell / .rc": "skip",
-  "rerun:Basic / fd": "brew",
-  "rerun:Shell / .rc.local": "link",
   "tools.task": "tools.__main__.action"
 }
 """

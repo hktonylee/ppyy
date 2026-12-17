@@ -319,11 +319,10 @@ def test_completion_column_and_section_toggle(terminal):
     terminal.getch.side_effect = [curses.KEY_RIGHT, 10]
     execute_interactively()
     lines = [call[0][2] for call in terminal.addstr.call_args_list]
-    assert lines[1].split() == ["installed", "✓", "[skip]", "install"]
+    assert lines[1].split() == ["installed", "✓"]
     assert lines[2].split() == ["pending", "[skip]", "install"]
-    assert lines[1].index("[skip]") == lines[2].index("[skip]")
     assert lines[3].strip() == "Complete"
-    assert lines[4].split() == ["finished", "✓", "[skip]", "install"]
+    assert lines[4].split() == ["finished", "✓"]
     assert calls == ["install", "pending"]
     check.assert_called_once_with({})
 
@@ -351,99 +350,52 @@ def test_item_actions_are_scoped_to_the_saved_row(terminal, tmp_path):
     terminal.getch.side_effect = [curses.KEY_RIGHT, ord("s"), ord("q")]
     execute_interactively(state_path=state)
     assert not calls
-    assert ppyy.load(state) == {"Basic / fd": "cargo", "rerun:Basic / rg": "cargo"}
+    assert ppyy.load(state) == {"Basic / fd": "cargo"}
     assert "Basic / fd: cargo" in state.read_text()
-    assert "rerun:Basic / rg: cargo" in state.read_text()
+    assert "rerun:" not in state.read_text()
     terminal.getch.side_effect = [10]
     execute_interactively(state_path=state)
-    assert calls == ["fd", "rg"]
+    assert calls == ["fd"]
 
 
-def test_saved_reinstall_requires_explicit_selection(terminal, tmp_path):
+def test_completed_row_preserves_choice_until_needed_again(terminal, tmp_path):
     calls = []
-    state = tmp_path / "choices"
+    state = tmp_path / "state.yaml"
 
-    def skip(ctx):
-        pytest.fail()
-
-    def brew(ctx):
-        calls.append("brew")
-
-    def cargo(ctx):
-        calls.append("cargo")
-
-    @ppyy.setup(
-        done_when=lambda ctx: "tool" in calls,
-        need_first=[skip, brew, cargo],
-        ask=True,
-        section="Tools",
-    )
+    @ppyy.setup("Tools", "tool", action="install", done_when=lambda ctx: ctx["done"])
     def tool(ctx):
-        calls.append("tool")
+        calls.append("installed")
 
     terminal.getch.side_effect = [curses.KEY_RIGHT, 10]
-    execute_interactively(state_path=state)
-    assert calls == ["brew", "tool"]
-    terminal.getch.side_effect = [10]
-    execute_interactively(state_path=state)
-    assert calls == ["brew", "tool"]
-
-    terminal.getch.side_effect = [curses.KEY_LEFT, ord("s"), ord("q")]
-    execute_interactively(state_path=state)
-    assert calls == ["brew", "tool"]
+    execute_interactively({"done": False}, state_path=state)
+    assert calls == ["installed"]
 
     terminal.reset_mock()
-    terminal.getch.side_effect = [10]
-    execute_interactively(state_path=state)
+    terminal.getch.side_effect = [curses.KEY_DOWN, curses.KEY_RIGHT, 10]
+    execute_interactively({"done": True}, state_path=state)
     lines = [call[0][2] for call in terminal.addstr.call_args_list]
-    assert "[on]" in lines[0]
-    assert lines[1].split() == ["tool", "✓", "skip", "brew", "[cargo]"]
-    assert calls == ["brew", "tool", "cargo", "tool"]
+    assert lines[0].split() == [">", "Tools"]
+    assert lines[1].split() == ["tool", "✓"]
+    assert calls == ["installed"]
+    assert ppyy.load(state) == {"Tools / tool": "install"}
 
-    terminal.getch.side_effect = [curses.KEY_LEFT, ord("s"), ord("q")]
-    execute_interactively(state_path=state)
     terminal.getch.side_effect = [10]
-    execute_interactively(state_path=state)
-    assert calls == ["brew", "tool", "cargo", "tool"]
+    execute_interactively({"done": False}, state_path=state)
+    assert calls == ["installed", "installed"]
 
 
-def test_completed_choice_respects_conditions(terminal):
-    calls = []
-
-    @ppyy.setup(enabled=lambda ctx: False)
-    def unavailable(ctx):
+def test_completed_choice_does_not_evaluate_or_run_installers(terminal):
+    @ppyy.setup(enabled=lambda ctx: pytest.fail())
+    def installer(ctx):
         pytest.fail()
 
-    def install(ctx):
-        calls.append("install")
-
-    @ppyy.setup(done_when=lambda ctx: True, need_first=[unavailable, install], ask=True)
+    @ppyy.setup(done_when=lambda ctx: True, need_first=[installer], ask=True)
     def tool(ctx):
-        calls.append("tool")
-
-    @ppyy.setup(
-        done_when=lambda ctx: True,
-        disabled=lambda ctx: True,
-        need_first=[install],
-        ask=True,
-    )
-    def disabled(ctx):
         pytest.fail()
 
-    terminal.getch.side_effect = [curses.KEY_RIGHT, ord("s"), ord("q")]
-    execute_interactively()
-    assert not calls
-    terminal.getch.side_effect = [curses.KEY_LEFT, ord("s"), ord("q")]
-    execute_interactively()
-    terminal.getch.side_effect = [10]
-    execute_interactively()
-    assert not calls
     terminal.getch.side_effect = [curses.KEY_RIGHT, 10]
     execute_interactively()
-    lines = [call[0][2] for call in terminal.addstr.call_args_list]
-    assert lines[0].split() == [">", "tool", "✓", "[skip]", "install"]
-    assert lines[1].split() == ["disabled", "✓"]
-    assert calls == ["install", "tool"]
+    assert terminal.addstr.call_args_list[0][0][2].split() == [">", "tool", "✓"]
 
 
 def test_nested_sections(terminal):

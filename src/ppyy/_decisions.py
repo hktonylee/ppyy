@@ -37,18 +37,20 @@ def load(path: Path) -> Dict[str, str]:
     ):
         raise ValueError(f"Expected a mapping of task names to action names in {path}")
     # Older scripts qualified both tasks and actions with __main__.
-    prefix = re.compile(r"^(rerun:)?__main__\.")
-    file_row = re.compile(r"^(rerun:)?file:(?=.+ / )")
+    prefix = re.compile(r"^__main__\.")
+    file_row = re.compile(r"^file:(?=.+ / )")
     choices: Dict[str, str] = {}
     for key, value in data.items():
-        key = prefix.sub(r"\1", key)
-        value = prefix.sub(r"\1", value)
-        # Old item actions repeated the row label without file: or rerun:.
+        key = prefix.sub("", key)
+        value = prefix.sub("", value)
+        if key.startswith("rerun:"):
+            continue
+        # Old item actions repeated the row label without its file: prefix.
         label, _, action = value.rpartition(".")
         if " / " in label and key.endswith(label):
             value = action
         # Prefer a current selection if both formats occur in the same file.
-        row = file_row.sub(r"\1", key)
+        row = file_row.sub("", key)
         if row == key or row not in choices:
             choices[row] = value
     return choices

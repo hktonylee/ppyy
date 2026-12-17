@@ -40,7 +40,7 @@ if __name__ == "__main__":
 Add another decorated function above the call to `execute_interactively()`.
 The section appears automatically. Select **uv** on the IPython row to
 select the missing prerequisite too. Edit either row before pressing Enter.
-A completed prerequisite stays skipped unless you explicitly select a rerun.
+A completed prerequisite stays skipped.
 
 ## Installer helpers
 
@@ -208,11 +208,8 @@ the selected installer, and the task itself. If an earlier step has completed
 the task, ppyy skips its remaining work and continues with the plan.
 The status column shows the result at planning time. `✓` means complete,
 a blank cell means the check returned false, and `?` means no check is defined.
-Completed `ask=True` rows default to **skip**. If you select a rerun, the
-picker restores that choice when you reopen it. With a persistent `state_path`,
-it stays selected even after success. Choose **skip** or turn the section
-**Off** to clear it. The original installation choice and section **On**
-never schedule a reinstall by themselves.
+Completed rows are read-only. Section toggles leave them alone. A saved
+choice becomes available again when the completion check returns false.
 Terminals narrower than 30 columns omit the status column.
 
 Predicates should have no side effects. All supplied availability conditions must pass.

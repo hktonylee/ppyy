@@ -451,7 +451,6 @@ def test_legacy_file_choices_migrate_on_save(tmp_path):
     choices = ppyy.load(path)
     assert choices == {
         "SSH / Host dev": "append",
-        "rerun:Shell / .rc": "link",
         "Shell / config": "skip",
         "file:other": "unchanged",
     }
@@ -465,13 +464,13 @@ def test_yaml_decisions(tmp_path):
     path.touch()
     assert ppyy.load(path) == {}
     choices = {
-        "rerun:Tools / café": "uv",
+        "Tools / café": "uv",
         "Basic / rg": "skip",
         "Shell / .rc": "on",
     }
     ppyy.save(path, choices)
     assert path.read_text(encoding="utf-8").startswith(
-        "rerun:Tools / café: uv\nBasic / rg: skip\n"
+        "Tools / café: uv\nBasic / rg: skip\n"
     )
     assert ppyy.load(path) == choices
     path.write_text("tool: [invalid]")
