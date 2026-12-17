@@ -13,6 +13,7 @@ class Row:
     selected: int = 0
     header: bool = False
     status: str = "?"
+    error: str = ""
 
 
 def _draw(
@@ -159,11 +160,19 @@ def pick(
     cursor = next((i for i, row in enumerate(rows) if row.options), 0)
     top = 0
     saved = False
+    error = ""
     while True:
-        top, page, positions = _draw(screen, rows, cursor, top, saved)
+        top, page, positions = _draw(screen, rows, cursor, top, saved, error)
         key = screen.getch()
+        error = ""
         if key in (10, 13, curses.KEY_ENTER):
-            return True
+            for index, row in enumerate(rows):
+                if row.error:
+                    cursor, error = index, row.error
+                    break
+            else:
+                return True
+            continue
         if key in (ord("q"), 27):
             return False
         saved = key == ord("s")

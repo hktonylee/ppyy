@@ -581,23 +581,29 @@ def test_declarative_dependencies_are_editable_and_saved(terminal, tmp_path):
     execute_interactively(state_path=state)
     assert not calls
     lines = [call[0][2] for call in terminal.addstr.call_args_list[-5:]]
-    assert "manager" in lines[1] and "[first]" in lines[1]
+    assert "manager" in lines[1] and "[skip]" in lines[1]
     assert "app" in lines[3] and "[install]" in lines[3]
     assert ppyy._decisions.load(state) == {
-        "Tools / manager": "first",
+        "Tools / manager": "skip",
         "Apps / app": "install",
     }
 
-    terminal.getch.side_effect = [curses.KEY_DOWN, curses.KEY_RIGHT, 10]
+    terminal.getch.side_effect = [10, curses.KEY_RIGHT, curses.KEY_RIGHT, 10]
     execute_interactively(state_path=state)
     assert calls == ["second", "app"]
-    terminal.getch.side_effect = [curses.KEY_LEFT, 10]
+    terminal.getch.side_effect = [curses.KEY_LEFT, 10, 27]
     execute_interactively(state_path=state)
     assert calls == ["second", "app"]
-    assert set(ppyy._decisions.load(state).values()) == {"skip"}
+    assert ppyy._decisions.load(state) == {
+        "Tools / manager": "skip",
+        "Apps / app": "install",
+    }
+    assert "Error: app requires manager" in [
+        c[0][2] for c in terminal.addstr.call_args_list
+    ]
 
 
-def test_switching_manager_releases_only_automatic_dependencies(
+def test_switching_manager_validates_only_selected_method(
     terminal, tmp_path, monkeypatch
 ):
     from ppyy.packages import package
@@ -627,6 +633,8 @@ def test_switching_manager_releases_only_automatic_dependencies(
         curses.KEY_RIGHT,
         curses.KEY_RIGHT,
         10,
+        curses.KEY_RIGHT,
+        10,
     ]
     execute_interactively(state_path=state)
     assert calls == ["python", "uv"]
@@ -635,10 +643,13 @@ def test_switching_manager_releases_only_automatic_dependencies(
         "Tools / python": "run",
         "Apps / tool": "uv",
     }
-    terminal.getch.side_effect = [curses.KEY_LEFT, 10]
+    terminal.getch.side_effect = [curses.KEY_LEFT, 10, 27]
     execute_interactively(state_path=state)
     assert calls == ["python", "uv"]
-    assert set(ppyy._decisions.load(state).values()) == {"skip"}
+    assert ppyy._decisions.load(state)["Apps / tool"] == "uv"
+    assert "Error: Apps / tool requires python" in [
+        c[0][2] for c in terminal.addstr.call_args_list
+    ]
 
 
 def test_satisfied_prerequisites_and_disabled_actions(terminal):
@@ -661,7 +672,9 @@ def test_satisfied_prerequisites_and_disabled_actions(terminal):
     assert calls == ["tool"]
 
 
-def test_numbered_prerequisite_confirmation(terminal, monkeypatch, tmp_path, capsys):
+def test_numbered_reprompts_for_skipped_prerequisite(
+    terminal, monkeypatch, tmp_path, capsys
+):
     monkeypatch.setattr("sys.stdin.isatty", lambda: False)
     state = tmp_path / "state.yaml"
     calls = []
@@ -674,12 +687,12 @@ def test_numbered_prerequisite_confirmation(terminal, monkeypatch, tmp_path, cap
     def tool():
         calls.append("tool")
 
-    for answers in ([""], ["1", "2", "n"], ["y"]):
+    for answers in ([""], ["1", "2", ""], ["2", "y"]):
         monkeypatch.setattr("builtins.input", Mock(side_effect=answers))
         assert not calls
         execute_interactively(state_path=state)
     assert calls == ["manager", "tool"]
-    assert "Required: manager → install" in capsys.readouterr().out
+    assert "Error: tool requires manager" in capsys.readouterr().out
     assert ppyy._decisions.load(state)["Tools / manager"] == "install"
 
 
@@ -691,12 +704,7 @@ def test_optional_file_dependencies(terminal, tmp_path):
     ppyy.files.directory("folder", section="Files")
     ppyy.files.copy_sample(source, "folder/sub/file", section="Files")
     ppyy.files.link(source, "folder/sub/link", section="Files")
-    terminal.getch.side_effect = [curses.KEY_DOWN] * 3 + [
-        curses.KEY_RIGHT,
-        curses.KEY_DOWN,
-        curses.KEY_RIGHT,
-        10,
-    ]
+    terminal.getch.side_effect = [curses.KEY_RIGHT, 10]
     execute_interactively()
     assert (tmp_path / "folder/sub/link").samefile(source)
     assert (tmp_path / "folder/sub/file").read_text() == "sample"
@@ -811,14 +819,14 @@ def test_grouped_actions_switch_prerequisites_and_resume(terminal, tmp_path):
     lines = [call[0][2].split() for call in terminal.addstr.call_args_list]
     assert lines[-7] == [">", "hyperfine", "?", "skip", "[cargo]", "brew"]
     assert lines[-4][0:3] == ["cargo", "?", "[skip]"]
-    assert lines[-3][0:4] == ["brew", "?", "skip", "[install]"]
+    assert lines[-3][0:4] == ["brew", "?", "[skip]", "install"]
     assert lines[-2] == [">", "hyperfine", "?", "skip", "cargo", "[brew]"]
     assert ppyy._decisions.load(state) == {
         "Tools / cargo": "skip",
-        "Tools / brew": "install",
+        "Tools / brew": "skip",
         "Tools / hyperfine": "brew",
     }
-    terminal.getch.side_effect = [10]
+    terminal.getch.side_effect = [10, curses.KEY_RIGHT, 10]
     execute_interactively(state_path=state)
     assert calls == ["brew", "via brew"]
     ppyy.execute(via_cargo)
@@ -882,6 +890,8 @@ def test_grouped_action_as_prerequisite(terminal):
         curses.KEY_DOWN,
         curses.KEY_RIGHT,
         10,
+        curses.KEY_RIGHT,
+        10,
     ]
     execute_interactively()
     assert calls == ["prepare", "app"]
@@ -915,7 +925,7 @@ def test_section_helpers_share_picker_paths_and_requirements(
     terminal.getch.side_effect = [curses.KEY_DOWN] * 3 + [curses.KEY_RIGHT, 27]
     execute_interactively(state_path=state)
     assert ppyy._decisions.load(state) == {
-        "Tools / cargo": "run",
+        "Tools / cargo": "skip",
         "Tools/CLI / fd": "cargo",
         "Tools/CLI / .config": "skip",
         "Tools/CLI / .config/link": "skip",
@@ -924,7 +934,7 @@ def test_section_helpers_share_picker_paths_and_requirements(
 
 
 @pytest.mark.parametrize("existing", ["missing", "custom", "symlink"])
-def test_sample_dependency_only_selects_initial_copy(terminal, tmp_path, existing):
+def test_sample_dependency_requires_explicit_initial_copy(terminal, tmp_path, existing):
     ppyy.files.configure(root=tmp_path, home=tmp_path)
     state = tmp_path / "state.yaml"
     (tmp_path / "sample").write_text("sample")
@@ -941,7 +951,16 @@ def test_sample_dependency_only_selects_initial_copy(terminal, tmp_path, existin
         seen.append(target.read_text())
 
     ppyy._decisions.save(state, {"Tools / tool": "run"})
-    terminal.getch.side_effect = [10]
+    if existing == "missing":
+        terminal.getch.side_effect = [10, 27]
+        execute_interactively(state_path=state)
+        assert not seen and not target.exists()
+        assert "Error: tool requires config" in [
+            c[0][2] for c in terminal.addstr.call_args_list
+        ]
+        terminal.getch.side_effect = [10, curses.KEY_RIGHT, 10]
+    else:
+        terminal.getch.side_effect = [10]
     execute_interactively(state_path=state)
     assert seen == ["sample" if existing == "missing" else "custom"]
     choices = ppyy._decisions.load(state)

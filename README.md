@@ -1,7 +1,7 @@
 # ppyy
 
 Build an interactive Unix installer in Python. Define tasks, choose which
-ones to run, and let ppyy select missing prerequisites. Shared steps run
+ones to run, and let ppyy check for missing prerequisites. Shared steps run
 once. Completion checks let you rerun an installer safely.
 
 ## Install
@@ -35,8 +35,9 @@ if __name__ == "__main__":
     pp.execute_interactively()
 ```
 
-Move to **IPython** with ↑/↓ and select **uv** with →. The picker also
-selects **install** for **uv**. Press **Enter** to run both steps in order.
+Select **install** for **uv** and **uv** for **IPython** with ↑/↓ and →.
+Press **Enter** to run both steps in order. If you leave a required row
+on **skip**, the picker highlights it and explains which task needs it.
 
 ```text
   Tools       off   [on]

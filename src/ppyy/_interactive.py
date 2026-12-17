@@ -10,7 +10,7 @@ from . import packages
 from ._decisions import decision_path, load, save
 from ._picker import Row, pick
 from ._resolver import Choose, _eligibility, _picker_setups, _plan, _run_plan
-from ._setup import _SKIP, Task, _key, _name, _Setup
+from ._setup import _SKIP, Task, _Action, _key, _name, _Setup
 
 
 def _prompt(label: str, options: List[Task]) -> Optional[Task]:
@@ -47,9 +47,8 @@ class _InteractiveSession:
         self.decisions = load(path)
         self.interactive = sys.stdin.isatty() and sys.stdout.isatty()
         self.active: List[Task] = []
-        self.plan: List[Task] = []
         self.graph: Dict[Task, List[Task]] = {}
-        self.automatic: Dict[str, str] = {}
+        self.missing: Optional[Tuple[Task, str]] = None
         self.choices: Dict[Task, Tuple[List[Task], int]] = {}
         self.targets: List[Union[Task, str]] = []
         self.groups: Dict[str, List[Task]] = {}
@@ -73,7 +72,7 @@ class _InteractiveSession:
 
     def build(self, selector: Choose) -> bool:
         self.graph.clear()
-        self.automatic.clear()
+        self.missing = None
         skipped: Set[Task] = set()
         selections: Dict[Task, Task] = {}
         for task in self.roots:
@@ -89,24 +88,29 @@ class _InteractiveSession:
                     selections[task] = choice
 
         def resolve(task: Task, options: List[Task]) -> Optional[Task]:
-            if task in skipped:
-                # A selected action needs this previously skipped prerequisite.
-                selected = options[0]
-                self.automatic[_key(task)] = _key(selected)
-                if self.interactive:
-                    self.choices[task] = ([_SKIP] + options, 1)
-                else:
-                    print(f"Required: {_name(task)} → {_name(selected)}")
-                return selected
             return selections.get(task) or selector(task, options)
 
         self.active[:] = [task for task in self.roots if task not in skipped]
+        # Stop traversal at skipped rows. Their incoming edges still identify
+        # missing requirements, without choosing a method or its dependencies.
         steps = _plan(
-            self.active, self.eligible, self.satisfied, self.graph, self.setups, resolve
+            self.active,
+            self.eligible,
+            self.satisfied | skipped,
+            self.graph,
+            self.setups,
+            resolve,
         )
         if steps is None:
             return False
-        self.plan[:] = steps
+        for parent, children in self.graph.items():
+            for child in children:
+                if child in skipped:
+                    name = (
+                        parent.parent if isinstance(parent, _Action) else _name(parent)
+                    )
+                    self.missing = (child, f"Error: {name} requires {_name(child)}")
+                    return True
         return True
 
     def preview(self, parent: Task, options: List[Task]) -> Task:
@@ -151,6 +155,8 @@ class _InteractiveSession:
                 layout[depth + 1] = (section, indent)
                 continue
             row = Row("  " * indent + _name(task))
+            if self.missing and task is self.missing[0]:
+                row.error = self.missing[1]
             if spec.done_when:
                 row.status = "✓" if task in self.satisfied else ""
             grouped = task in self.satisfied
@@ -209,20 +215,11 @@ class _InteractiveSession:
         else:
             options, _ = self.choices[target]
             self.decisions[_key(target)] = _key(options[selection])
-        if not selection:
-            # Explicitly switching off a requirement also deselects its users.
-            disabled = set(self.groups[target]) if isinstance(target, str) else {target}
-            for task in self.plan:
-                if any(child in disabled for child in self.graph[task]):
-                    disabled.add(task)
-                    if self.setups.get(task, _Setup()).optional:
-                        self.decisions[_key(task)] = _key(_SKIP)
 
     def save(self) -> None:
-        save(self.path, {**self.decisions, **self.automatic})
+        save(self.path, self.decisions)
 
     def _consumed(self, key: str) -> None:
-        self.automatic.pop(key, None)
         self.decisions[key] = "skip"
         self.save()
 
@@ -231,21 +228,25 @@ class _InteractiveSession:
             if not curses.wrapper(pick, self.review, self.change, self.save):
                 return
             self.save()
-        elif not self.build(self.choose):
-            return
-        elif self.automatic or (persistent and self.reused):
-            prompt = (
-                "Run with added prerequisites?"
-                if self.automatic
-                else "Run with saved choices?"
-            )
-            try:
-                if input(prompt + " [y/N] ").strip().lower() not in {"y", "yes"}:
-                    return
-            except EOFError:
+        else:
+            while self.build(self.choose):
+                if not self.missing:
+                    break
+                task, message = self.missing
+                print(message)
+                # Ask again without changing the saved plan on cancellation.
+                del self.decisions[_key(task)]
+            else:
                 return
-            if self.automatic:
-                self.save()
+            if persistent and self.reused:
+                try:
+                    if input("Run with saved choices? [y/N] ").strip().lower() not in {
+                        "y",
+                        "yes",
+                    }:
+                        return
+                except EOFError:
+                    return
 
         _run_plan(self.active, self.graph, self.setups, self._consumed)
         if not persistent:

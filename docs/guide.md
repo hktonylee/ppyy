@@ -99,13 +99,12 @@ pp.execute_interactively()
   Sources resolve under `root` and destinations under `home`. Defaults are
   the working directory and the user's home directory. Configuration is
   shared across the module. Calling it again resets directory dependencies.
-  Links and copies select missing directory tasks. Pass `need=[task]` to
+  Links and copies require missing directory tasks. Pass `need=[task]` to
   `pp.files.copy_sample` for additional prerequisites on the initial copy.
   The returned task is satisfied by any existing file, including a symlink
   to a file. Differences in regular files appear in a separate optional
   `(conflict)` row. Depending on the copy never selects a conflict action.
-  Switching off a directory
-  deselects its pending children. A conflicting regular file can be backed up as `.bak` before
+  A conflicting regular file can be backed up as `.bak` before
   linking. Existing samples offer diff, replace, append, edit and vimdiff.
 - `pp.files.bind_mount(src, dst, fstab="/etc/fstab")` offers directory creation
   and a **bind** action. A matching source, destination and bind option earn ✓.
@@ -215,12 +214,12 @@ Calling `execute(via_pip)` directly uses the pip implementation.
    dependencies run once per execution. Exceptions stop execution. No other installer runs as a fallback.
 
 In a terminal, review the full plan before starting. Brackets mark the selected
-option. Optional prerequisites stay in their own sections. Selecting a row
-chooses the first available action for each missing prerequisite that is set
-to **skip**. Switching a prerequisite off deselects dependent rows. Changing
-a method in the same editing session releases automatic selections that
-other rows no longer need. Reopening a saved plan treats every saved
-selection as explicit.
+option. Select any unfinished prerequisites in their own sections.
+Changing one row leaves other choices intact. If a required row is still
+on **skip**, **Enter** highlights it and names the dependent task. Choose
+an action or turn off the dependent task, then press **Enter** again.
+You can save incomplete plans. No task runs until all requirements are met.
+Numbered prompts ask again for missing prerequisites. A blank answer cancels.
 
 ```text
   Tools               off   [on]
