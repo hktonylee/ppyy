@@ -948,6 +948,23 @@ def test_file_conflicts_are_one_time_choices(terminal, tmp_path, choice):
     assert target.read_text() == before
 
 
+def test_vimdiff_conflict_opens_sample_and_target_once(terminal, tmp_path, monkeypatch):
+    ppyy.files.configure(root=tmp_path, home=tmp_path)
+    source = tmp_path / "sample"
+    target = tmp_path / "config"
+    source.write_text("sample")
+    target.write_text("local")
+    ppyy.files.copy_sample("sample", "config", section="Files")
+    state = tmp_path / "state.yaml"
+    ppyy._decisions.save(state, {"Files / config": "vimdiff"})
+    run = Mock()
+    monkeypatch.setattr("subprocess.run", run)
+    terminal.getch.side_effect = [10]
+    execute_interactively(state_path=state)
+    run.assert_called_once_with(("vimdiff", source, target), check=True)
+    assert ppyy._decisions.load(state) == {"Files / config": "skip"}
+
+
 def test_consumed_choice_saved_before_later_failure(terminal, tmp_path):
     files = ppyy.files
     files.configure(root=tmp_path, home=tmp_path)

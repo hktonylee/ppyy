@@ -466,9 +466,9 @@ def copy_sample(
             "replace": partial(write, source, "wb"),
             "append": partial(write, source, "ab"),
             "edit": command("vim", target),
-            "patch": command("vimdiff", source, target),
+            "vimdiff": command("vimdiff", source, target),
         },
         section=section,
         done=matches,
-        once=("replace", "append", "edit", "patch"),
+        once=("replace", "append", "edit", "vimdiff"),
     )
