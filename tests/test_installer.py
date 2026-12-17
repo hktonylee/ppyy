@@ -98,58 +98,106 @@ def test_ubuntu_before(monkeypatch, version, expected):
     assert not platform.is_ubuntu(before="24.04")
 
 
-def test_package_priority_and_commands(monkeypatch):
-    register = Mock()
-    run = Mock()
-    monkeypatch.setattr(packages, "item", register)
-    monkeypatch.setattr("subprocess.run", run)
-    monkeypatch.setattr("shutil.which", lambda name: name == "alias")
-    monkeypatch.setattr(platform, "is_macos", lambda: True)
-    monkeypatch.setattr(platform, "is_ubuntu", lambda: False)
-    packages.package(
-        "tool,alias",
-        section="CLI",
-        brew="tool",
-        cargo="tool",
-        apt="tool",
-        uv="--with=dep tool",
-        cask="app",
-        mise=Mock(),
-        npm=Mock(),
-    )
-    options = register.call_args[1]
-    assert options.pop("section") == "CLI"
-    assert options.pop("done")
-    assert list(options) == [
-        "need",
-        "action_needs",
-        "cargo",
-        "uv",
-        "npm",
-        "mise",
-        "brew",
-        "cask",
+@pytest.fixture
+def managers(monkeypatch):
+    monkeypatch.setattr(ppyy, "_setups", {})
+    monkeypatch.setattr(packages, "_managers", {})
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    return Mock()
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        (..., ("tool",)),
+        ("name with spaces", ("name with spaces",)),
+        (["--with=dep", "name with spaces"], ("--with=dep", "name with spaces")),
+        ([], ()),
+    ],
+)
+def test_package_arguments_and_forward_references(managers, value, expected):
+    task = ppyy.package("tool,alias", section="CLI", custom=value)
+    ppyy.package_manager("custom", need=["runtime", "config"])(managers)
+
+    @ppyy.setup("runtime", section="Basic")
+    def install_runtime():
+        managers("runtime")
+
+    @ppyy.setup("config", section="Basic")
+    def configure():
+        managers("config")
+
+    managers.assert_not_called()
+    ppyy.execute(task)
+    assert [args for args, _ in managers.call_args_list] == [
+        ("runtime",),
+        ("config",),
+        expected,
     ]
-    run.assert_not_called()
-    for method, args in (
-        ("cargo", ("cargo", "install", "--", "tool")),
-        ("uv", ("uv", "tool", "install", "--with=dep", "tool")),
-        ("brew", ("brew", "install", "--no-ask", "--", "tool")),
-        ("cask", ("brew", "install", "--no-ask", "--cask", "--", "app")),
-    ):
-        options[method]()
-        run.assert_called_with(args, check=True)
-    monkeypatch.setattr(platform, "is_macos", lambda: False)
-    monkeypatch.setattr(platform, "is_ubuntu", lambda: True)
-    packages.package("tool", section="CLI", brew="tool", apt="tool", cask="app")
-    options = register.call_args[1]
-    assert options.pop("section") == "CLI"
-    assert not options["done"]
-    assert list(options) == ["done", "need", "action_needs", "apt"]
-    options["apt"]()
-    run.assert_called_with(
-        ("sudo", "apt-get", "install", "-y", "--", "tool"), check=True
+
+
+def test_item_action_needs(managers):
+    runtime = item("runtime", section="Tools", install=lambda: managers("runtime"))
+    task = item(
+        "app",
+        section="Tools",
+        action_needs={"custom": runtime},
+        custom=lambda: managers("app"),
     )
+    eligible, _ = ppyy._eligibility()
+    assert eligible(task)
+    ppyy.execute(task)
+    assert [args for args, _ in managers.call_args_list] == [("runtime",), ("app",)]
+
+
+def test_package_availability_and_preference(managers):
+    enabled = False
+
+    @ppyy.package_manager("first", enabled=lambda: enabled)
+    def first(*args):
+        managers(*args)
+
+    ppyy.package_manager("last")(managers)
+    task = packages.package(
+        "app", section="Tools", first=..., local=lambda: managers("local"), last="other"
+    )
+    ppyy.execute(task)
+    managers.assert_called_once_with("local")
+    enabled = True
+    ppyy.execute(task)
+    managers.assert_called_with("app")
+    assert packages.package("empty", section="Tools") is None
+
+
+def test_package_alias_and_disabled_manager(managers, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: name == "alias")
+    ppyy.package_manager("os", disabled_all=[lambda: True])(managers)
+    task = packages.package("tool,alias", section="Tools", os=...)
+    with pytest.raises(ValueError, match="No eligible path"):
+        ppyy.execute(task)
+    ppyy.package_manager("custom")(managers)
+    other = packages.package("other,alias", section="Tools", custom=...)
+    ppyy.execute(other)
+    managers.assert_not_called()
+
+
+def test_invalid_manager_declarations(managers):
+    for value in (True, ["ok", 2], ("tuple",)):
+        with pytest.raises(TypeError, match="list of strings"):
+            ppyy.package("bad", section="CLI", custom=value)
+    task = ppyy.package("tool", section="CLI", custom=...)
+    with pytest.raises(ValueError, match="Unknown package manager: custom"):
+        ppyy.execute(task)
+    ppyy.package_manager("custom", need=["runtime"])(managers)
+    with pytest.raises(ValueError, match="Duplicate package manager"):
+        ppyy.package_manager("custom")(managers)
+    with pytest.raises(ValueError, match="runtime.*found 0"):
+        ppyy.execute(task)
+    for section in ("A", "B"):
+        ppyy.setup("runtime", section=section)(lambda: None)
+    with pytest.raises(ValueError, match="runtime.*found 2"):
+        ppyy.execute_interactively()
+    managers.assert_not_called()
 
 
 @pytest.fixture

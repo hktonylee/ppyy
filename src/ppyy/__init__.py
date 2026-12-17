@@ -22,16 +22,19 @@ from typing import (
     Union,
 )
 
-from . import _items
+from . import _items, packages
 from ._decisions import decision_path, load, save
 from ._items import item
 from ._picker import Row, pick
+from .packages import package, package_manager
 
 __all__ = [
     "command",
     "execute",
     "execute_interactively",
     "item",
+    "package",
+    "package_manager",
     "predicate",
     "run",
     "setup",
@@ -70,6 +73,8 @@ class _Setup:
     optional: bool = False
     section: Optional[str] = None
     action: Optional[str] = None
+    label: Optional[str] = None
+    manager: Optional[str] = None
 
     def completed_if_enabled(self) -> bool:
         return all(check() for check in self.conditions) and any(
@@ -197,6 +202,7 @@ def setup(
             spec.ask = ask
             if section and (label or not need_first):
                 name = label or fn.__name__
+                spec.label = name
                 _items.name_row(fn, section, name)
                 spec.optional = spec.ask = True
                 if not need_first:
@@ -215,7 +221,7 @@ def _eligibility(
     setups: Optional[Dict[Task, _Setup]] = None,
 ) -> Tuple[Callable[[Task], bool], Set[Task]]:
     if setups is None:
-        setups = _setups
+        setups = packages._resolve(_setups)
     satisfied: Set[Task] = set()
     visiting: Set[Task] = set()
 
@@ -343,12 +349,13 @@ def _run_plan(
 
 def execute(task: Task) -> None:
     """Run the first eligible path without prompting."""
-    eligible, satisfied = _eligibility()
+    setups = packages._resolve(_setups)
+    eligible, satisfied = _eligibility(setups)
     if not eligible(task):
         raise ValueError(f"No eligible path for {task.__name__}")
     graph: Dict[Task, List[Task]] = {}
-    _plan([task], eligible, satisfied, graph, _setups)
-    _run_plan([task], graph, _setups)
+    _plan([task], eligible, satisfied, graph, setups)
+    _run_plan([task], graph, setups)
 
 
 def _picker_setups() -> Dict[Task, _Setup]:
@@ -364,7 +371,10 @@ def _picker_setups() -> Dict[Task, _Setup]:
         if len(tasks) == 1:
             continue
         row = _items.action_row(key, tasks[0].__name__)
-        group = _Setup(section=_setups[tasks[0]].section, optional=True, ask=True)
+        first = _setups[tasks[0]]
+        group = _Setup(
+            section=first.section, label=first.label, optional=True, ask=True
+        )
         grouped[row] = group
         for task in tasks:
             spec = _setups[task]
@@ -401,7 +411,7 @@ def _picker_setups() -> Dict[Task, _Setup]:
 
 def execute_interactively(*, state_path: Optional[Path] = None) -> None:
     """Collect choices before running any step. Resume interrupted decisions."""
-    setups = _picker_setups()
+    setups = packages._resolve(_picker_setups())
     eligible, satisfied = _eligibility(setups)
     dependencies = {
         dep for spec in setups.values() for dep in spec.need + spec.need_first

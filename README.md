@@ -50,22 +50,39 @@ section and label pairs so saved choices survive changes to the menu.
 from pathlib import Path
 from shutil import which
 
-from ppyy import command, execute_interactively, item, setup_section
+from ppyy import command, execute_interactively, item, package, package_manager, run, setup_section
 from ppyy.files import Files
-from ppyy.packages import package
+from ppyy.platform import is_macos, is_ubuntu
 
 files = Files(Path(__file__).resolve().parent, Path.home())
+
+@package_manager("uv", need=["uv"])
+def uv_manager(*args):
+    run("uv", "tool", "install", *args)
+
+
+@package_manager("brew", enabled=is_macos)
+def brew_manager(*args):
+    run("brew", "install", "--no-ask", "--", *args)
+
+
+@package_manager("apt", enabled=is_ubuntu)
+def apt_manager(*args):
+    run("sudo", "apt-get", "install", "-y", "--", *args)
+
 
 @setup_section("Tools")
 def tools():
     @setup_section("Python")
     def python():
-        item("ipython", done=lambda: which("ipython") is not None,
-             uv=command("uv", "tool", "install", "ipython"))
+        item("uv", done=lambda: which("uv") is not None,
+             pipx=command("pipx", "install", "uv"))
+        package("ipython", uv=...)
+        package("imgcat", uv=["--with=Pillow", "imgcat"])
 
     @setup_section("CLI")
     def cli():
-        package("rg", cargo="ripgrep", brew="ripgrep", apt="ripgrep")
+        package("rg", brew="ripgrep", apt="ripgrep")
         package("gsed", brew="gnu-sed")
 
 
@@ -84,14 +101,17 @@ execute_interactively()
   `action_needs={"cargo": install_cargo}` for a single choice. The return
   value is the task, or `None` for an omitted row. A missing required row
   makes its dependent unavailable.
-- `package` checks the executable name on PATH. Separate aliases with commas.
-  Cargo, uv and custom npm actions come before other custom actions, then
-  Ubuntu apt or macOS Homebrew and casks. Pass custom actions as callables.
-  Use `managers={"uv": install_uv}` to select a manager only for its own
-  installation method. Use `need` for prerequisites shared by every method.
-  Installers inherit standard input and the terminal. APT uses `-y` and
-  Homebrew uses `--no-ask` for routine confirmations. Commands such as
-  `sudo` can still prompt for credentials.
+- Register each manager with `@package_manager`. ppyy has no built-in managers.
+  The decorator accepts the same enabled and disabled conditions as `@setup`.
+  Each label in its `need` list must identify one setup row across all sections.
+  Labels resolve at planning time, so declaration order is flexible.
+- `package` offers methods in keyword order. It checks all comma-separated
+  executable names on PATH. Pass `...` for the first name, a string for one
+  argument (including spaces), or a list of strings for the exact arguments
+  to pass to the manager. A zero-argument callable runs directly without
+  manager registration. Use `need=[task]` for prerequisites shared by all methods.
+  Installers inherit standard input. Include unattended flags in manager
+  commands where supported. `sudo` can still prompt for credentials.
 - `ppyy.platform` provides `is_macos`, `is_linux`, `is_ubuntu` and `is_wsl`. Call them directly
   or pass them to `@setup`. Use `is_ubuntu(before="24.04")` to match known Ubuntu
   releases strictly older than 24.04.
@@ -259,8 +279,7 @@ a task or a namespace of tasks to share prerequisites with later sections.
 
 ```python
 from types import SimpleNamespace
-from ppyy import setup, setup_section
-from ppyy.packages import package
+from ppyy import package, setup, setup_section  # Uses the apt manager defined above.
 from ppyy.platform import is_ubuntu
 
 

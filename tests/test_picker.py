@@ -13,6 +13,7 @@ from ppyy._picker import Row, pick
 def terminal(tmp_path, monkeypatch):
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
     monkeypatch.setattr(ppyy, "_setups", {})
+    monkeypatch.setattr(ppyy.packages, "_managers", {})
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("sys.stdout.isatty", lambda: True)
     screen = Mock()
@@ -600,7 +601,6 @@ def test_switching_manager_releases_only_automatic_dependencies(
 
     monkeypatch.setattr("shutil.which", lambda _: None)
     calls = []
-    monkeypatch.setattr("subprocess.run", lambda args, **kwargs: calls.append(args[0]))
 
     @ppyy.setup(section="Tools", label="cargo")
     def rust():
@@ -610,13 +610,15 @@ def test_switching_manager_releases_only_automatic_dependencies(
     def python():
         calls.append("python")
 
-    package(
-        "tool",
-        section="Apps",
-        cargo="tool",
-        uv="tool",
-        managers={"cargo": rust, "uv": python},
-    )
+    @ppyy.package_manager("cargo", need=["cargo"])
+    def via_cargo(*args):
+        calls.append("cargo")
+
+    @ppyy.package_manager("uv", need=["python"])
+    def via_uv(*args):
+        calls.append("uv")
+
+    package("tool", section="Apps", cargo=..., uv=...)
     state = tmp_path / "state.yaml"
     terminal.getch.side_effect = [curses.KEY_DOWN] * 4 + [
         curses.KEY_RIGHT,
@@ -892,6 +894,10 @@ def test_section_helpers_share_picker_paths_and_requirements(
     monkeypatch.setattr("shutil.which", lambda name: None)
     files = Files(tmp_path, tmp_path)
 
+    @ppyy.package_manager("cargo", need=["cargo"])
+    def cargo_manager(*args):
+        pytest.fail()
+
     @ppyy.setup_section("Tools")
     def tools():
         @ppyy.setup("cargo")
@@ -900,7 +906,7 @@ def test_section_helpers_share_picker_paths_and_requirements(
 
         @ppyy.setup_section("CLI")
         def cli():
-            package("fd", cargo="fd-find", managers={"cargo": cargo})
+            package("fd", cargo="fd-find")
             files.link("source", ".config/link")
             ppyy.item("extra", install=lambda: pytest.fail())
 
