@@ -203,7 +203,9 @@ or press **q** or **Esc** to quit and keep changes. Redirected input
 or output uses numbered prompts instead, where an empty answer cancels.
 
 With `@setup(done_when=check)`, a true result from `check(ctx)` marks the task as
-complete. Its prerequisites need no further work, and its parent can run.
+complete. During execution, ppyy checks again before running each prerequisite,
+the selected installer, and the task itself. If an earlier step has completed
+the task, ppyy skips its remaining work and continues with the plan.
 The status column shows the result at planning time. `✓` means complete,
 a blank cell means the check returned false, and `?` means no check is defined.
 Completed `ask=True` rows default to **skip**. If you select a rerun, the

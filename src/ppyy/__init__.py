@@ -238,8 +238,8 @@ def _plan(
     roots: Sequence[Task],
     eligible: Callable[[Task], bool],
     finished: Callable[[Task], bool],
+    graph: Dict[Task, List[Task]],
     choose: Optional[Choose] = None,
-    graph: Optional[Dict[Task, List[Task]]] = None,
 ) -> Optional[List[Task]]:
     steps: List[Task] = []
     planned: Set[Task] = set()
@@ -257,8 +257,7 @@ def _plan(
         active.add(task)
         rule = _rules.get(task, _Rule())
         dependencies = list(rule.required)
-        if graph is not None:
-            graph[task] = dependencies
+        graph[task] = dependencies
         for dependency in rule.required:
             if not visit(dependency):
                 return False
@@ -284,6 +283,34 @@ def _plan(
     return steps if all(map(visit, roots)) else None
 
 
+def _run_plan(
+    roots: Sequence[Task],
+    graph: Dict[Task, List[Task]],
+    ctx: Context,
+    satisfied: Set[Task],
+) -> None:
+    """Run the reviewed choices, skipping work completed since planning."""
+    visited: Set[Task] = set()
+
+    def visit(task: Task) -> None:
+        if task in visited or task not in graph:
+            return
+        visited.add(task)
+        # Only explicit reinstall choices put an already satisfied task in the plan.
+        checks = (
+            () if task in satisfied else _rules.get(task, _Rule()).completion_checks
+        )
+        for dependency in graph[task]:
+            if any(check(ctx) for check in checks):
+                return
+            visit(dependency)
+        if not any(check(ctx) for check in checks):
+            task(ctx)
+
+    for root in roots:
+        visit(root)
+
+
 def execute(task: Task, ctx: Optional[Context] = None) -> None:
     """Run the first eligible path without prompting."""
     if ctx is None:
@@ -291,8 +318,9 @@ def execute(task: Task, ctx: Optional[Context] = None) -> None:
     eligible, satisfied = _eligibility(ctx)
     if not eligible(task):
         raise ValueError(f"No eligible path for {task.__name__}")
-    for step in _plan([task], eligible, satisfied.__contains__) or ():
-        step(ctx)
+    graph: Dict[Task, List[Task]] = {}
+    _plan([task], eligible, satisfied.__contains__, graph)
+    _run_plan([task], graph, ctx, satisfied)
 
 
 def execute_interactively(
@@ -336,6 +364,7 @@ def execute_interactively(
             save(path, decisions)
         return selected
 
+    active: List[Task] = []
     plan: List[Task] = []
     graph: Dict[Task, List[Task]] = {}
     automatic: Dict[str, str] = {}
@@ -369,8 +398,8 @@ def execute_interactively(
                 return selected
             return selections.get(task) or selector(task, options)
 
-        active = [task for task in roots if task not in skipped]
-        steps = _plan(active, eligible, finished, resolve, graph)
+        active[:] = [task for task in roots if task not in skipped]
+        steps = _plan(active, eligible, finished, graph, resolve)
         if steps is None:
             return False
         plan[:] = steps
@@ -557,8 +586,7 @@ def execute_interactively(
         if automatic:
             save(path, {**decisions, **automatic})
 
-    for step in plan:
-        step(ctx)
+    _run_plan(active, graph, ctx, satisfied)
     if state_path is None:
         with suppress(FileNotFoundError):
             path.unlink()

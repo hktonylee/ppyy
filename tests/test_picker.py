@@ -373,7 +373,7 @@ def test_saved_reinstall_requires_explicit_selection(terminal, tmp_path):
         calls.append("cargo")
 
     @ppyy.setup(
-        done_when=lambda ctx: bool(calls),
+        done_when=lambda ctx: "tool" in calls,
         need_first=[skip, brew, cargo],
         ask=True,
         section="Tools",
@@ -675,3 +675,25 @@ def test_optional_file_dependencies(terminal, tmp_path):
     execute_interactively()
     assert (tmp_path / "folder/sub/link").samefile(source)
     assert (tmp_path / "folder/sub/file").read_text() == "sample"
+
+
+def test_completion_after_review_skips_selected_branch(terminal, tmp_path):
+    state = tmp_path / "state.yaml"
+    ready = False
+
+    def install(ctx):
+        pytest.fail("the selected installer is no longer needed")
+
+    @ppyy.setup("Tools", "tool", done_when=lambda ctx: ready, need_first=[install])
+    def tool(ctx):
+        pytest.fail("the task is already complete")
+
+    def keys():
+        nonlocal ready
+        yield curses.KEY_RIGHT
+        ready = True
+        yield 10
+
+    terminal.getch.side_effect = keys()
+    execute_interactively(state_path=state)
+    assert ppyy.load(state) == {"Tools / tool": ppyy._key(install)}

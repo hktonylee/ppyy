@@ -607,3 +607,48 @@ def test_unavailable_helper_blocks_dependents():
 
     with pytest.raises(ValueError, match="No eligible path"):
         execute(tool)
+
+
+@pytest.mark.parametrize("interactive", [False, True])
+def test_execution_rechecks_completion_after_prerequisite(interactive):
+    calls = []
+
+    def prepare(ctx):
+        calls.append("prepare")
+        ctx["ready"] = True
+
+    def unnecessary(ctx):
+        pytest.fail("already complete")
+
+    @ppyy.setup(need=[prepare], done_when=lambda ctx: ctx.get("ready", False))
+    def tool(ctx):
+        pytest.fail("the prerequisite completed this task")
+
+    @ppyy.setup(need=[unnecessary], done_when=lambda ctx: ctx.get("ready", False))
+    def other(ctx):
+        pytest.fail("an earlier task completed this task")
+
+    @ppyy.setup(need=[tool, other])
+    def app(ctx):
+        calls.append("app")
+
+    if interactive:
+        execute_interactively()
+    else:
+        execute(app)
+    assert calls == ["prepare", "app"]
+
+
+def test_selected_installer_can_finish_its_parent():
+    calls = []
+
+    def install(ctx):
+        calls.append("install")
+        ctx["installed"] = True
+
+    @ppyy.setup(need_first=[install], done_when=lambda ctx: ctx.get("installed", False))
+    def tool(ctx):
+        pytest.fail("the selected installer completed this task")
+
+    execute(tool)
+    assert calls == ["install"]
