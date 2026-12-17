@@ -50,9 +50,27 @@ jobs:
           name: python-package-distributions
           path: dist/
 
-  publish-to-pypi:
+  publish-to-testpypi:
     if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created
     needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/ppyy/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  publish-to-pypi:
+    if: vars.PYPI_PUBLISH_ENABLED == 'true'
+    needs: publish-to-testpypi
     runs-on: ubuntu-latest
     environment:
       name: pypi

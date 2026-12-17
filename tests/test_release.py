@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 SCRIPT = Path(__file__).resolve().parents[1] / ".github" / "release_version.py"
 
@@ -42,3 +43,19 @@ def test_reject_invalid_tag(tag: str) -> None:
     )
     assert result.returncode == 1
     assert result.stdout == b""
+
+
+def test_publish_order() -> None:
+    workflow = SCRIPT.parent / "workflows" / "deploy-to-pypi.yml"
+    jobs = yaml.safe_load(workflow.read_text())["jobs"]
+    staging = jobs["publish-to-testpypi"]
+    production = jobs["publish-to-pypi"]
+    assert staging["needs"] == "build"
+    assert staging["environment"]["name"] == "testpypi"
+    upload = staging["steps"][-1]
+    assert upload["with"]["repository-url"] == "https://test.pypi.org/legacy/"
+    assert production["needs"] == "publish-to-testpypi"
+    assert production["if"] == "vars.PYPI_PUBLISH_ENABLED == 'true'"
+    assert production["environment"]["name"] == "pypi"
+    assert production["steps"][0] == staging["steps"][0]
+    assert production["steps"][-1] == {"uses": upload["uses"]}
