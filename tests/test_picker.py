@@ -1125,11 +1125,15 @@ def test_file_rows_with_same_label_have_independent_choices(
     assert (tmp_path / "first/config").read_text() == "marker\nnew\n"
     assert (tmp_path / "second/config").read_text() == "marker\n"
     assert ppyy._decisions.load(state) == {
-        "Files / first/config": "patch",
+        "Files / first/config": "skip",
         "Files / second/config": "skip",
         "Files / Windows symlink first": "skip",
         "Files / Windows symlink second": "skip",
     }
+    (tmp_path / "first/config").write_text("marker\n")
+    terminal.getch.side_effect = [10]
+    execute_interactively(state_path=state)
+    assert (tmp_path / "first/config").read_text() == "marker\n"
 
 
 @pytest.mark.parametrize(

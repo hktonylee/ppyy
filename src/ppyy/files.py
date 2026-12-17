@@ -404,6 +404,7 @@ def patch_if_exists(
         identifier=identifier or str(dst),
         section=section,
         action="patch",
+        once=True,
         done_when=done,
         need=need,
     )
