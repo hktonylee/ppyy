@@ -459,22 +459,16 @@ def copy_sample(
 
     source = sources["copy"]
 
-    def diff() -> None:
-        result = subprocess.run(["diff", "-u", source, target], check=False)
-        if result.returncode != 1:
-            result.check_returncode()
-
     _setup._register_item(
         conflict,
         {
-            "diff": diff,
+            "vimdiff": command("vimdiff", source, target),
             "replace": partial(write, source, "wb"),
             "append": partial(write, source, "ab"),
             "edit": command("vim", target),
-            "vimdiff": command("vimdiff", source, target),
         },
         section=section,
         done=matches,
-        once=("replace", "append", "edit", "vimdiff"),
+        once=("vimdiff", "replace", "append", "edit"),
     )
     return initial

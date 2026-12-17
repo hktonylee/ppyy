@@ -1005,10 +1005,15 @@ def test_vimdiff_conflict_opens_sample_and_target_once(terminal, tmp_path, monke
     target.write_text("local")
     ppyy.files.copy_sample("sample", "config", section="Files")
     state = tmp_path / "state.yaml"
-    ppyy._decisions.save(state, {"Files / config (conflict)": "vimdiff"})
+    ppyy._decisions.save(state, {"Files / config (conflict)": "diff"})
     run = Mock()
     monkeypatch.setattr("subprocess.run", run)
     terminal.getch.side_effect = [10]
+    execute_interactively(state_path=state)
+    run.assert_not_called()
+    assert ppyy._decisions.load(state) == {"Files / config (conflict)": "skip"}
+    assert target.read_text() == "local"
+    terminal.getch.side_effect = [curses.KEY_RIGHT, 10]
     execute_interactively(state_path=state)
     run.assert_called_once_with(("vimdiff", source, target), check=True)
     assert ppyy._decisions.load(state) == {"Files / config (conflict)": "skip"}

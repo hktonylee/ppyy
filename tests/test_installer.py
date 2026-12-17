@@ -330,7 +330,7 @@ def test_initial_copy_needs_parent_and_extra_task(tmp_path, monkeypatch):
     assert (tmp_path / "dir/config").read_text() == "sample"
 
 
-def test_copy_sample(catalog, monkeypatch):
+def test_copy_sample(catalog):
     plan, actions, source = catalog
     target = source.parent / "dir/config"
     plan.copy_sample(source, "dir/config", section="Config", private=True)
@@ -351,11 +351,7 @@ def test_copy_sample(catalog, monkeypatch):
     assert target.read_text() == "samplesample"
     options["replace"]()
     assert target.read_text() == "sample"
-    run = Mock(side_effect=[subprocess.CompletedProcess([], code) for code in (1, 2)])
-    monkeypatch.setattr("subprocess.run", run)
-    options["diff"]()
-    with pytest.raises(subprocess.CalledProcessError):
-        options["diff"]()
+    assert "diff" not in options
     target.unlink()
     target.symlink_to(source)
     assert not options["done"]()
