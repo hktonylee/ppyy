@@ -121,7 +121,17 @@ def test_package_priority_and_commands(monkeypatch):
     )
     options = register.call_args[1]
     assert options.pop("done")
-    assert list(options) == ["key_prefix", "cargo", "uv", "npm", "mise", "brew", "cask"]
+    assert list(options) == [
+        "key_prefix",
+        "need",
+        "action_needs",
+        "cargo",
+        "uv",
+        "npm",
+        "mise",
+        "brew",
+        "cask",
+    ]
     run.assert_not_called()
     options["uv"]()
     run.assert_called_once_with(
@@ -134,7 +144,7 @@ def test_package_priority_and_commands(monkeypatch):
     packages.package("CLI", "tool", brew="tool", apt="tool", cask="app")
     options = register.call_args[1]
     assert not options["done"]
-    assert list(options) == ["key_prefix", "done", "apt"]
+    assert list(options) == ["key_prefix", "done", "need", "action_needs", "apt"]
     options["apt"]()
     run.assert_called_with(
         ("sudo", "apt-get", "install", "-y", "--", "tool"), check=True

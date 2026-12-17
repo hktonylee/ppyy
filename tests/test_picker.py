@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import pytest
 
 import ppyy
-from ppyy import done_when, execute_interactively, need_first
+from ppyy import execute_interactively
 from ppyy._picker import Row, pick
 
 
@@ -34,11 +34,11 @@ def test_tree_edit_quit_resume_and_run(terminal, quit_key):
     def shell(ctx):
         calls.append("shell")
 
-    @need_first(brew, shell, ask=True)
+    @ppyy.setup(need_first=[brew, shell], ask=True)
     def uv(ctx):
         calls.append("uv")
 
-    @need_first(pip, uv, ask=True)
+    @ppyy.setup(need_first=[pip, uv], ask=True)
     def app(ctx):
         calls.append("app")
 
@@ -70,7 +70,7 @@ def test_save_without_executing(terminal, tmp_path):
     def second(ctx):
         pytest.fail()
 
-    @need_first(first, second, ask=True)
+    @ppyy.setup(need_first=[first, second], ask=True)
     def tool(ctx):
         pytest.fail()
 
@@ -83,7 +83,7 @@ def test_save_without_executing(terminal, tmp_path):
 
 
 def test_all_done(terminal):
-    @done_when(lambda ctx: True)
+    @ppyy.setup(done_when=lambda ctx: True)
     def done(ctx):
         pytest.fail()
 
@@ -110,7 +110,7 @@ def test_scrolling_and_resize(terminal):
 def test_section_toggle_mixed_resume_and_override(terminal):
     calls = []
 
-    @done_when(lambda ctx: True)
+    @ppyy.setup(done_when=lambda ctx: True)
     def skip(ctx):
         pytest.fail()
 
@@ -120,15 +120,15 @@ def test_section_toggle_mixed_resume_and_override(terminal):
     def other(ctx):
         calls.append("other")
 
-    @need_first(skip, first, other, ask=True, section="Tools")
+    @ppyy.setup(need_first=[skip, first, other], ask=True, section="Tools")
     def one(ctx):
         pass
 
-    @need_first(skip, first, ask=True, section="Tools")
+    @ppyy.setup(need_first=[skip, first], ask=True, section="Tools")
     def two(ctx):
         pass
 
-    @need_first(skip, other, ask=True, section="Elsewhere")
+    @ppyy.setup(need_first=[skip, other], ask=True, section="Elsewhere")
     def unrelated(ctx):
         pass
 
@@ -164,7 +164,7 @@ def test_section_toggle_mixed_resume_and_override(terminal):
 
 
 def test_section_omits_unavailable_off_option(terminal):
-    @ppyy.when(enabled=lambda ctx: False)
+    @ppyy.setup(enabled=lambda ctx: False)
     def unavailable(ctx):
         pytest.fail()
 
@@ -174,7 +174,7 @@ def test_section_omits_unavailable_off_option(terminal):
     def second(ctx):
         pass
 
-    @need_first(unavailable, first, second, section="Tools", ask=True)
+    @ppyy.setup(need_first=[unavailable, first, second], section="Tools", ask=True)
     def task(ctx):
         pass
 
@@ -189,14 +189,14 @@ def test_selected_action_hidden_but_prerequisite_visible(terminal):
     def setup(ctx):
         calls.append("setup")
 
-    @need_first(setup)
+    @ppyy.setup(need_first=[setup])
     def brew(ctx):
         calls.append("brew")
 
     def cargo(ctx):
         pytest.fail()
 
-    @need_first(brew, cargo, ask=True)
+    @ppyy.setup(need_first=[brew, cargo], ask=True)
     def just(ctx):
         calls.append("just")
 
@@ -252,11 +252,11 @@ def test_section_toggle_controls_packages_and_files(terminal):
     def link(ctx):
         calls.append("link")
 
-    @need_first(skip, package, ask=True, section="Tools")
+    @ppyy.setup(need_first=[skip, package], ask=True, section="Tools")
     def tool(ctx):
         pass
 
-    @need_first(skip, link, ask=True, section="Tools")
+    @ppyy.setup(need_first=[skip, link], ask=True, section="Tools")
     def config(ctx):
         pass
 
@@ -294,18 +294,25 @@ def test_completion_column_and_section_toggle(terminal):
     def install(ctx):
         calls.append("install")
 
-    @done_when(check)
-    @need_first(skip, install, ask=True, section="Tools")
+    @ppyy.setup(done_when=check, need_first=[skip, install], ask=True, section="Tools")
     def installed(ctx):
         pytest.fail()
 
-    @done_when(lambda ctx: False)
-    @need_first(skip, install, ask=True, section="Tools")
+    @ppyy.setup(
+        done_when=lambda ctx: False,
+        need_first=[skip, install],
+        ask=True,
+        section="Tools",
+    )
     def pending(ctx):
         calls.append("pending")
 
-    @done_when(lambda ctx: True)
-    @need_first(skip, install, ask=True, section="Complete")
+    @ppyy.setup(
+        done_when=lambda ctx: True,
+        need_first=[skip, install],
+        ask=True,
+        section="Complete",
+    )
     def finished(ctx):
         pytest.fail()
 
@@ -322,11 +329,11 @@ def test_completion_column_and_section_toggle(terminal):
 
 
 def test_completed_prerequisite_is_visible(terminal):
-    @done_when(lambda ctx: True)
+    @ppyy.setup(done_when=lambda ctx: True)
     def ready(ctx):
         pytest.fail()
 
-    @need_first(ready)
+    @ppyy.setup(need_first=[ready])
     def parent(ctx):
         pass
 
@@ -365,8 +372,12 @@ def test_saved_reinstall_requires_explicit_selection(terminal, tmp_path):
     def cargo(ctx):
         calls.append("cargo")
 
-    @done_when(lambda ctx: bool(calls))
-    @need_first(skip, brew, cargo, ask=True, section="Tools")
+    @ppyy.setup(
+        done_when=lambda ctx: bool(calls),
+        need_first=[skip, brew, cargo],
+        ask=True,
+        section="Tools",
+    )
     def tool(ctx):
         calls.append("tool")
 
@@ -399,21 +410,23 @@ def test_saved_reinstall_requires_explicit_selection(terminal, tmp_path):
 def test_completed_choice_respects_conditions(terminal):
     calls = []
 
-    @ppyy.when(enabled=lambda ctx: False)
+    @ppyy.setup(enabled=lambda ctx: False)
     def unavailable(ctx):
         pytest.fail()
 
     def install(ctx):
         calls.append("install")
 
-    @done_when(lambda ctx: True)
-    @need_first(unavailable, install, ask=True)
+    @ppyy.setup(done_when=lambda ctx: True, need_first=[unavailable, install], ask=True)
     def tool(ctx):
         calls.append("tool")
 
-    @done_when(lambda ctx: True)
-    @ppyy.when(disabled=lambda ctx: True)
-    @need_first(install, ask=True)
+    @ppyy.setup(
+        done_when=lambda ctx: True,
+        disabled=lambda ctx: True,
+        need_first=[install],
+        ask=True,
+    )
     def disabled(ctx):
         pytest.fail()
 
@@ -442,19 +455,23 @@ def test_nested_sections(terminal):
     def install(name):
         return lambda ctx: calls.append(name)
 
-    @need_first(skip, install("first"), ask=True, section="Tools / Python / CLI")
+    @ppyy.setup(
+        need_first=[skip, install("first")], ask=True, section="Tools / Python / CLI"
+    )
     def first(ctx):
         pass
 
-    @need_first(skip, install("second"), ask=True, section="Tools/Rust")
+    @ppyy.setup(need_first=[skip, install("second")], ask=True, section="Tools/Rust")
     def second(ctx):
         pass
 
-    @need_first(skip, install("third"), ask=True, section="Tools/Python/CLI")
+    @ppyy.setup(
+        need_first=[skip, install("third")], ask=True, section="Tools/Python/CLI"
+    )
     def third(ctx):
         pass
 
-    @need_first(skip, install("fourth"), ask=True, section="Other/Python")
+    @ppyy.setup(need_first=[skip, install("fourth")], ask=True, section="Other/Python")
     def fourth(ctx):
         pass
 
@@ -482,7 +499,7 @@ def test_nested_sections(terminal):
 
 def test_empty_section_component(terminal):
     with pytest.raises(ValueError, match="Section names cannot be empty"):
-        need_first(lambda ctx: None, ask=True, section="Tools//Python")
+        ppyy.setup(need_first=[lambda ctx: None], ask=True, section="Tools//Python")
 
 
 def test_setup_shows_choices_as_siblings(terminal):
@@ -494,15 +511,15 @@ def test_setup_shows_choices_as_siblings(terminal):
     def cargo(ctx):
         calls.append("cargo")
 
-    @need_first(brew, cargo, ask=True)
+    @ppyy.setup(need_first=[brew, cargo], ask=True)
     def first(ctx):
         calls.append("first")
 
-    @need_first(brew, cargo, ask=True)
+    @ppyy.setup(need_first=[brew, cargo], ask=True)
     def second(ctx):
         calls.append("second")
 
-    @ppyy.setup(need_all=[first, second])
+    @ppyy.setup(need=[first, second])
     def tools(ctx):
         calls.append("tools")
 
@@ -513,3 +530,148 @@ def test_setup_shows_choices_as_siblings(terminal):
     assert lines[1].startswith("    first") and "[brew]" in lines[1]
     assert lines[2].startswith(">   second") and "[cargo]" in lines[2]
     assert calls == ["brew", "first", "cargo", "second", "tools"]
+
+
+def test_declarative_dependencies_are_editable_and_saved(terminal, tmp_path):
+    state = tmp_path / "state.yaml"
+    calls = []
+    manager = ppyy.item(
+        "Tools",
+        "manager",
+        first=lambda: calls.append("first"),
+        second=lambda: calls.append("second"),
+    )
+
+    @ppyy.setup(
+        section="Apps",
+        label="app",
+        action="install",
+        need=[manager],
+        enabled_all=[lambda ctx: ctx["enabled"]],
+        done_when=lambda ctx: False,
+    )
+    def app(ctx):
+        calls.append("app")
+
+    terminal.getch.side_effect = [curses.KEY_DOWN] * 3 + [
+        curses.KEY_RIGHT,
+        ord("s"),
+        27,
+    ]
+    execute_interactively({"enabled": True}, state_path=state)
+    assert not calls
+    lines = [call[0][2] for call in terminal.addstr.call_args_list[-5:]]
+    assert "manager" in lines[1] and "[first]" in lines[1]
+    assert "app" in lines[3] and "[install]" in lines[3]
+    assert ppyy.load(state) == {"Tools / manager": "first", "Apps / app": "install"}
+
+    terminal.getch.side_effect = [curses.KEY_DOWN, curses.KEY_RIGHT, 10]
+    execute_interactively({"enabled": True}, state_path=state)
+    assert calls == ["second", "app"]
+    terminal.getch.side_effect = [curses.KEY_LEFT, 10]
+    execute_interactively({"enabled": True}, state_path=state)
+    assert calls == ["second", "app"]
+    assert set(ppyy.load(state).values()) == {"skip"}
+
+
+def test_switching_manager_releases_only_automatic_dependencies(
+    terminal, tmp_path, monkeypatch
+):
+    from ppyy.packages import package
+
+    monkeypatch.setattr("shutil.which", lambda _: None)
+    calls = []
+    monkeypatch.setattr("subprocess.run", lambda args, **kwargs: calls.append(args[0]))
+
+    @ppyy.setup(section="Tools", label="cargo")
+    def rust():
+        calls.append("rust")
+
+    @ppyy.setup(section="Tools")
+    def python(ctx):
+        calls.append("python")
+
+    package(
+        "Apps", "tool", cargo="tool", uv="tool", managers={"cargo": rust, "uv": python}
+    )
+    state = tmp_path / "state.yaml"
+    terminal.getch.side_effect = [curses.KEY_DOWN] * 4 + [
+        curses.KEY_RIGHT,
+        curses.KEY_RIGHT,
+        10,
+    ]
+    execute_interactively(state_path=state)
+    assert calls == ["python", "uv"]
+    assert ppyy.load(state) == {
+        "Tools / cargo": "skip",
+        "Tools / python": "run",
+        "Apps / tool": "uv",
+    }
+    terminal.getch.side_effect = [curses.KEY_LEFT, 10]
+    execute_interactively(state_path=state)
+    assert calls == ["python", "uv"]
+    assert set(ppyy.load(state).values()) == {"skip"}
+
+
+def test_satisfied_prerequisites_and_disabled_actions(terminal):
+    calls = []
+
+    @ppyy.setup(section="Tools", done_when=lambda ctx: True)
+    def installed(ctx):
+        pytest.fail()
+
+    @ppyy.setup(
+        section="Tools", enabled=lambda ctx: False, done_when=lambda ctx: pytest.fail()
+    )
+    def disabled(ctx):
+        pytest.fail()
+
+    @ppyy.setup(section="Tools", need=[installed])
+    def tool(ctx):
+        calls.append("tool")
+
+    terminal.getch.side_effect = [curses.KEY_RIGHT, 10]
+    execute_interactively()
+    assert calls == ["tool"]
+
+
+def test_numbered_prerequisite_confirmation(terminal, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    state = tmp_path / "state.yaml"
+    calls = []
+
+    @ppyy.setup(section="Tools", action="install")
+    def manager(ctx):
+        calls.append("manager")
+
+    @ppyy.setup(section="Tools", need=[manager])
+    def tool(ctx):
+        calls.append("tool")
+
+    for answers in ([""], ["1", "2", "n"], ["y"]):
+        monkeypatch.setattr("builtins.input", Mock(side_effect=answers))
+        assert not calls
+        execute_interactively(state_path=state)
+    assert calls == ["manager", "tool"]
+    assert "Required: manager → install" in capsys.readouterr().out
+    assert ppyy.load(state)["Tools / manager"] == "install"
+
+
+def test_optional_file_dependencies(terminal, tmp_path):
+    from ppyy.files import Files
+
+    files = Files(tmp_path, tmp_path)
+    source = tmp_path / "sample"
+    source.write_text("sample")
+    files.directory("Files", "folder")
+    files.copy_sample("Files", source, "folder/sub/file")
+    files.link("Files", source, "folder/sub/link")
+    terminal.getch.side_effect = [curses.KEY_DOWN] * 3 + [
+        curses.KEY_RIGHT,
+        curses.KEY_DOWN,
+        curses.KEY_RIGHT,
+        10,
+    ]
+    execute_interactively()
+    assert (tmp_path / "folder/sub/link").samefile(source)
+    assert (tmp_path / "folder/sub/file").read_text() == "sample"

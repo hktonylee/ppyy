@@ -1,9 +1,9 @@
 """Register package installers in preference order."""
 
 import shutil
-from typing import Dict, Optional
+from typing import Dict, Mapping, Optional, Sequence
 
-from . import command, item, platform
+from . import Task, command, item, platform
 from ._items import Action
 
 
@@ -16,8 +16,10 @@ def package(
     cargo: Optional[str] = None,
     uv: Optional[str] = None,
     cask: Optional[str] = None,
+    need: Sequence[Optional[Task]] = (),
+    managers: Optional[Mapping[str, Task]] = None,
     **extra: Action,
-) -> None:
+) -> Optional[Task]:
     """Check comma-separated binary aliases and offer applicable installers."""
     installed = any(shutil.which(name) for name in binary.split(","))
     methods: Dict[str, Action] = {}
@@ -34,4 +36,12 @@ def package(
         methods["brew"] = command("brew", "install", "--", brew)
     if cask and platform.is_macos():
         methods["cask"] = command("brew", "install", "--cask", "--", cask)
-    item(section, binary, key_prefix="", done=installed, **methods)
+    return item(
+        section,
+        binary,
+        key_prefix="",
+        done=installed,
+        need=need,
+        action_needs=managers,
+        **methods,
+    )

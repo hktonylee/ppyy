@@ -24,21 +24,19 @@ from typing import (
     cast,
 )
 
+from . import _items
 from ._decisions import decision_path, load, save
 from ._items import item
 from ._picker import Row, pick
 
 __all__ = [
     "command",
-    "done_when",
     "execute",
     "execute_interactively",
     "item",
-    "need_first",
     "predicate",
     "run",
     "setup",
-    "when",
 ]
 
 Context = Dict[str, object]
@@ -74,6 +72,7 @@ class _Rule:
     alternatives: Tuple[Task, ...] = ()
     completion_checks: List[Predicate] = field(default_factory=list)
     ask: bool = False
+    optional: bool = False
     section: Optional[str] = None
 
 
@@ -85,8 +84,16 @@ def predicate(check: Predicate) -> Predicate:
     return check
 
 
-def when(
+def setup(
     *,
+    need: Sequence[Optional[Task]] = (),
+    need_first: Optional[Sequence[Task]] = None,
+    ask: bool = False,
+    section: Optional[str] = None,
+    label: Optional[str] = None,
+    action: Optional[str] = None,
+    key_prefix: str = "",
+    done_when: Optional[Predicate] = None,
     enabled: Optional[Predicate] = None,
     disabled: Optional[Predicate] = None,
     enabled_any: Sequence[Predicate] = (),
@@ -94,11 +101,27 @@ def when(
     disabled_any: Sequence[Predicate] = (),
     disabled_all: Sequence[Predicate] = (),
 ) -> Callable[[_Function], _Function]:
-    """Guard a zero-argument helper or filter a task taking ctx."""
+    """Declare prerequisites, conditions, completion and picker choices together."""
+    if need_first is not None and not need_first:
+        raise ValueError("need_first requires at least one task")
+    if section:
+        parts = [part.strip() for part in section.split("/")]
+        if not all(parts):
+            raise ValueError("Section names cannot be empty")
+        section = "/".join(parts)
+    if (label or action) and not section:
+        raise ValueError("Picker labels and actions require a section")
+    if action and need_first:
+        raise ValueError("Use action or need_first for a picker row")
+
+    # A helper can return None when it cannot offer the required operation.
+    required = tuple(dep for dep in need if dep is not None)
+    available = len(required) == len(need)
 
     def matches(ctx: Context) -> bool:
         return (
-            (disabled is None or not disabled(ctx))
+            available
+            and (disabled is None or not disabled(ctx))
             and not any(check(ctx) for check in disabled_any)
             and not (disabled_all and all(check(ctx) for check in disabled_all))
             and (enabled is None or enabled(ctx))
@@ -107,7 +130,15 @@ def when(
         )
 
     def register(task: _Function) -> _Function:
-        if not inspect.signature(task).parameters:
+        no_args = not inspect.signature(task).parameters
+        if no_args and (section or need or need_first or done_when):
+
+            @wraps(task)
+            def invoke(ctx: Optional[Context] = None) -> None:
+                task()
+
+            fn: Task = invoke
+        elif no_args:
             if inspect.isgeneratorfunction(task):
 
                 @wraps(task)
@@ -124,59 +155,30 @@ def when(
 
             return cast(_Function, guarded)
 
-        _rules.setdefault(cast(Task, task), _Rule()).conditions.append(matches)
-        return task
-
-    return register
-
-
-def done_when(done: Predicate) -> Callable[[Task], Task]:
-    """Treat this task and its prerequisites as satisfied when done is true."""
-
-    def register(task: Task) -> Task:
-        _rules.setdefault(task, _Rule()).completion_checks.append(done)
-        return task
-
-    return register
-
-
-def setup(*, need_all: Sequence[Task] = ()) -> Callable[[Task], Task]:
-    """Require every listed task, in order, before running the decorated task."""
-
-    def register(task: Task) -> Task:
-        _rules.setdefault(task, _Rule()).required += tuple(need_all)
-        return task
-
-    return register
-
-
-def need_first(
-    *alternatives: Task,
-    ask: bool = False,
-    section: Optional[str] = None,
-) -> Callable[[Task], Task]:
-    """Use the first runnable alternative or ask during interactive planning.
-
-    For selectable section items, supply a no-op as the first alternative.
-    Separate nested section names with "/", e.g. "Tools/Python".
-    """
-    if not alternatives:
-        raise ValueError("need_first requires at least one task")
-
-    if section:
-        parts = [part.strip() for part in section.split("/")]
-        if not all(parts):
-            raise ValueError("Section names cannot be empty")
-        section = "/".join(parts)
-
-    def register(task: Task) -> Task:
-        rule = _rules.setdefault(task, _Rule())
-        if rule.alternatives:
-            raise ValueError(f"{task.__name__} already has a need_first rule")
-        rule.alternatives = alternatives
-        rule.ask = ask
-        rule.section = section
-        return task
+        else:
+            fn = cast(Task, task)
+        rule = _rules.setdefault(fn, _Rule())
+        rule.conditions.append(matches)
+        rule.required += required
+        if done_when is not None:
+            rule.completion_checks.append(done_when)
+        if section or need_first:
+            if rule.alternatives:
+                raise ValueError(f"{fn.__name__} already has a need_first rule")
+            rule.section = section
+            rule.alternatives = tuple(need_first or ())
+            rule.ask = ask
+            if section and (label or not need_first):
+                name = label or fn.__name__
+                _items.name_row(fn, section, name, key_prefix)
+                rule.optional = rule.ask = True
+                if not need_first:
+                    rule.alternatives = (
+                        _items.alternative(
+                            f"{section} / {name}", action or "run", lambda: None
+                        ),
+                    )
+        return cast(_Function, fn)
 
     return register
 
@@ -190,13 +192,15 @@ def _eligibility(ctx: Context) -> Tuple[Callable[[Task], bool], Set[Task]]:
         if task in visiting:
             raise ValueError(f"Dependency cycle at {task.__name__}")
         rule = _rules.get(task, _Rule())
+        if rule.optional and not all(check(ctx) for check in rule.conditions):
+            return False
         if any(done(ctx) for done in rule.completion_checks):
             satisfied.add(task)
             return True
         visiting.add(task)
         try:
             return (
-                all(check(ctx) for check in rule.conditions)
+                (rule.optional or all(check(ctx) for check in rule.conditions))
                 and all(map(eligible, rule.required))
                 and (not rule.alternatives or any(map(eligible, rule.alternatives)))
             )
@@ -236,43 +240,49 @@ def _plan(
     eligible: Callable[[Task], bool],
     finished: Callable[[Task], bool],
     choose: Optional[Choose] = None,
-    visible: Optional[List[Tuple[Task, int]]] = None,
+    graph: Optional[Dict[Task, List[Task]]] = None,
 ) -> Optional[List[Task]]:
     steps: List[Task] = []
     planned: Set[Task] = set()
     active: Set[Task] = set()
 
-    def visit(task: Task, depth: int) -> bool:
+    def visit(task: Task) -> bool:
         if task in active:
             raise ValueError(f"Dependency cycle at {task.__name__}")
         if task in planned:
             return True
         planned.add(task)
-        if visible is not None:
-            visible.append((task, depth))
         if finished(task):
             return True
 
         active.add(task)
         rule = _rules.get(task, _Rule())
+        dependencies = list(rule.required)
+        if graph is not None:
+            graph[task] = dependencies
         for dependency in rule.required:
-            if not visit(dependency, depth + 1):
+            if not visit(dependency):
                 return False
         if rule.alternatives:
             if rule.ask and choose:
                 options = list(filter(eligible, rule.alternatives))
-                selected = choose(task, options) if len(options) > 1 else options[0]
+                selected = (
+                    choose(task, options)
+                    if rule.optional or len(options) > 1
+                    else options[0]
+                )
                 if selected is None:
                     return False
             else:
                 selected = next(filter(eligible, rule.alternatives))
-            if not visit(selected, depth + 1):
+            dependencies.append(selected)
+            if not visit(selected):
                 return False
         active.remove(task)
         steps.append(task)
         return True
 
-    return steps if all(visit(root, 0) for root in roots) else None
+    return steps if all(map(visit, roots)) else None
 
 
 def execute(task: Task, ctx: Optional[Context] = None) -> None:
@@ -296,7 +306,11 @@ def execute_interactively(
     dependencies = {
         dep for rule in _rules.values() for dep in rule.required + rule.alternatives
     }
-    roots = [task for task in _rules if task not in dependencies and eligible(task)]
+    roots = [
+        task
+        for task in _rules
+        if (_rules[task].optional or task not in dependencies) and eligible(task)
+    ]
     if not roots:
         print("No eligible tasks.")
         return
@@ -324,17 +338,47 @@ def execute_interactively(
         return selected
 
     plan: List[Task] = []
-    visible: List[Tuple[Task, int]] = []
+    graph: Dict[Task, List[Task]] = {}
+    automatic: Dict[str, str] = {}
 
     def build(selector: Choose, finished: Callable[[Task], bool]) -> bool:
-        visible.clear()
-        steps = _plan(roots, eligible, finished, selector, visible)
+        graph.clear()
+        automatic.clear()
+        skipped: Set[Task] = set()
+        selections: Dict[Task, Task] = {}
+        for task in roots:
+            rule = _rules[task]
+            if rule.optional and not finished(task):
+                options = list(filter(eligible, rule.alternatives))
+                choice = selector(task, [_items.skip] + options)
+                if choice is None:
+                    return False
+                if choice is _items.skip:
+                    skipped.add(task)
+                else:
+                    selections[task] = choice
+
+        def resolve(task: Task, options: List[Task]) -> Optional[Task]:
+            if task in skipped:
+                # A selected action needs this previously skipped prerequisite.
+                selected = options[0]
+                automatic[_key(task)] = _key(selected)
+                if interactive:
+                    choices[task] = ([_items.skip] + options, 1)
+                else:
+                    print(f"Required: {task.__name__} → {selected.__name__}")
+                return selected
+            return selections.get(task) or selector(task, options)
+
+        active = [task for task in roots if task not in skipped]
+        steps = _plan(active, eligible, finished, resolve, graph)
         if steps is None:
             return False
         plan[:] = steps
         return True
 
-    if sys.stdin.isatty() and sys.stdout.isatty():
+    interactive = sys.stdin.isatty() and sys.stdout.isatty()
+    if interactive:
         choices: Dict[Task, Tuple[List[Task], int]] = {}
 
         def skip(ctx: Context) -> None:
@@ -347,7 +391,11 @@ def execute_interactively(
                 map(eligible, rule.required)
             ):
                 return []
-            actions = rule.alternatives[1:] if rule.section else rule.alternatives
+            actions = (
+                rule.alternatives[1:]
+                if rule.section and not rule.optional
+                else rule.alternatives
+            )
             return list(filter(eligible, actions))
 
         def decision_key(task: Task) -> str:
@@ -386,6 +434,20 @@ def execute_interactively(
         targets: List[Union[Task, str]] = []
         groups: Dict[str, List[Task]] = {}
 
+        def visible() -> Iterator[Tuple[Task, int]]:
+            # Show optional prerequisites once, in their own sections.
+            seen: Set[Task] = set()
+
+            def walk(task: Task, depth: int) -> Iterator[Tuple[Task, int]]:
+                seen.add(task)
+                yield task, depth
+                for child in graph.get(task, ()):
+                    if child not in seen and not _rules.get(child, _Rule()).optional:
+                        yield from walk(child, depth + 1)
+
+            for root in roots:
+                yield from walk(root, 0)
+
         def review() -> List[Row]:
             choices.clear()
             build(preview, finished)
@@ -397,9 +459,9 @@ def execute_interactively(
             inline: Set[Task] = set()
             # Siblings inherit their parent's section and visible indentation.
             layout = {0: ("", 0)}
-            for task, depth in visible:
-                section, indent = layout[depth]
+            for task, depth in visible():
                 rule = _rules.get(task, _Rule())
+                section, indent = layout[depth]
                 if task in inline and task not in choices:
                     layout[depth + 1] = (section, indent)
                     continue
@@ -411,7 +473,9 @@ def execute_interactively(
                     options, row.selected = choices[task]
                     row.options = tuple(option.__name__ for option in options)
                     inline.add(options[row.selected])
-                    grouped = grouped or options[0] is rule.alternatives[0]
+                    grouped = (
+                        grouped or rule.optional or options[0] is rule.alternatives[0]
+                    )
                 if rule.section and grouped:
                     section = ""
                     for part in rule.section.split("/"):
@@ -462,23 +526,37 @@ def execute_interactively(
             else:
                 options, _ = choices[target]
                 remember(target, options[selection])
-            save(path, decisions)
+            if not selection:
+                # Explicitly switching off a requirement also deselects its users.
+                disabled = set(groups[target]) if isinstance(target, str) else {target}
+                for task in plan:
+                    if any(
+                        child in disabled and child not in satisfied
+                        for child in graph[task]
+                    ):
+                        disabled.add(task)
+                        if _rules.get(task, _Rule()).optional:
+                            remember(task, skip if task in satisfied else _items.skip)
 
-        if not curses.wrapper(pick, review, change, partial(save, path, decisions)):
+        def persist() -> None:
+            save(path, {**decisions, **automatic})
+
+        if not curses.wrapper(pick, review, change, persist):
             return
-        save(path, decisions)
+        persist()
     elif not build(choose, satisfied.__contains__):
         return
-
-    elif state_path is not None and reused:
+    elif automatic or (state_path is not None and reused):
+        prompt = (
+            "Run with added prerequisites?" if automatic else "Run with saved choices?"
+        )
         try:
-            if input("Run with saved choices? [y/N] ").strip().lower() not in {
-                "y",
-                "yes",
-            }:
+            if input(prompt + " [y/N] ").strip().lower() not in {"y", "yes"}:
                 return
         except EOFError:
             return
+        if automatic:
+            save(path, {**decisions, **automatic})
 
     for step in plan:
         step(ctx)

@@ -5,18 +5,31 @@ import subprocess
 import tempfile
 from functools import partial
 from pathlib import Path
-from typing import Dict, Mapping, Optional, Set, Tuple, Union
+from typing import Dict, Mapping, Optional, Sequence, Tuple, Union
 
-from . import command, item
+from . import Task, command, item
 from ._items import Action
 
 _Path = Union[str, Path]
 
 
 def file_item(
-    section: str, label: str, *, done: Optional[bool] = None, **actions: Action
-) -> None:
-    item(section, label, key_prefix="file:", done=done, **actions)
+    section: str,
+    label: str,
+    *,
+    done: Optional[bool] = None,
+    need: Sequence[Optional[Task]] = (),
+    **actions: Action,
+) -> Optional[Task]:
+    return item(
+        section,
+        label,
+        key_prefix="file:",
+        done=done,
+        need=need,
+        action_needs=None,
+        **actions,
+    )
 
 
 def parent_ready(target: Path) -> bool:
@@ -114,22 +127,28 @@ class Files:
     def __init__(self, root: Path, home: Path) -> None:
         self.root = root.absolute()
         self.home = home
-        self.directories: Set[Path] = set()
+        self.directories: Dict[Path, Optional[Task]] = {}
 
-    def directory(self, section: str, path: _Path, mode: int = 0o755) -> None:
+    def _parent(self, target: Path) -> Sequence[Task]:
+        parent = self.directories.get(target.parent)
+        return [parent] if parent else []
+
+    def directory(self, section: str, path: _Path, mode: int = 0o755) -> Optional[Task]:
         target = self.home / path
         if (
             target != self.home
             and target not in self.directories
             and (not target.exists() or target.is_dir())
         ):
-            self.directories.add(target)
-            file_item(
+            self.directories[target] = file_item(
                 section,
                 str(path),
                 done=target.is_dir(),
+                need=self._parent(target),
                 mkdir=partial(self._make_directory, target, mode),
             )
+
+        return self.directories.get(target)
 
     def _make_directory(self, target: Path, mode: int) -> None:
         if target.parent in self.directories and not parent_ready(target):
@@ -152,7 +171,16 @@ class Files:
             return Path(dst), {default: self.root / src}
         if not choices or any(
             not name.strip()
-            or name in {"skip", "done", "section", "label", "key_prefix"}
+            or name
+            in {
+                "skip",
+                "need",
+                "action_needs",
+                "done",
+                "section",
+                "label",
+                "key_prefix",
+            }
             for name in choices
         ):
             raise ValueError("Provide nonempty choices with valid action names")
@@ -216,7 +244,13 @@ class Files:
             }
         else:
             return
-        file_item(section, str(path), done=current is not None, **actions)
+        file_item(
+            section,
+            str(path),
+            done=current is not None,
+            need=self._parent(target),
+            **actions,
+        )
 
     def copy_sample(
         self,
@@ -247,7 +281,9 @@ class Files:
             copies = {
                 name: partial(write, source, "xb") for name, source in sources.items()
             }
-            file_item(section, str(path), done=False, **copies)
+            file_item(
+                section, str(path), done=False, need=self._parent(target), **copies
+            )
             return
 
         if choices is not None:
@@ -262,7 +298,7 @@ class Files:
                 "backup_" + name: partial(replace, source)
                 for name, source in sources.items()
             }
-            file_item(section, str(path), done=done, **replacements)
+            file_item(section, str(path), done=done, need=(), **replacements)
             return
 
         source = sources["copy"]

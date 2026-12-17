@@ -1,7 +1,7 @@
 """Register optional actions for the interactive picker."""
 
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Mapping, Optional, Sequence
 
 import ppyy
 
@@ -15,7 +15,22 @@ def _name(task: "ppyy.Task", name: str, key: str) -> None:
     task.__name__ = name
 
 
-def _alternative(key: str, name: str, action: Action) -> "ppyy.Task":
+def name_row(task: "ppyy.Task", section: str, label: str, prefix: str) -> None:
+    _name(
+        task,
+        label if len(label) <= 34 else Path(label).name,
+        f"{prefix}{section} / {label}",
+    )
+
+
+def skip(ctx: "ppyy.Context") -> None:
+    """Leave an optional action out of this run."""
+
+
+_name(skip, "skip", "skip")
+
+
+def alternative(key: str, name: str, action: Action) -> "ppyy.Task":
     def perform(ctx: "ppyy.Context") -> None:
         print(f"{key} → {name}", flush=True)
         action()
@@ -30,23 +45,29 @@ def item(
     *,
     key_prefix: str = "",
     done: Optional[bool] = None,
+    need: Sequence[Optional["ppyy.Task"]] = (),
+    action_needs: Optional[Mapping[str, "ppyy.Task"]] = None,
     **actions: Action,
-) -> None:
+) -> Optional["ppyy.Task"]:
     """Register zero-argument actions in preference order, with skip first."""
     if not actions:
-        return
-    key = f"{section} / {label}"
-    options = [_alternative(key, name, action) for name, action in actions.items()]
+        return None
+    options = []
+    for name, action in actions.items():
+        option = alternative(f"{section} / {label}", name, action)
+        if action_needs and name in action_needs:
+            ppyy.setup(need=[action_needs[name]])(option)
+        options.append(option)
 
-    def skip(ctx: "ppyy.Context") -> None:
-        pass
-
-    _name(skip, "skip", "skip")
-
-    @ppyy.need_first(skip, *options, ask=True, section=section)
+    @ppyy.setup(
+        section=section,
+        label=label,
+        key_prefix=key_prefix,
+        need=need,
+        need_first=options,
+        done_when=None if done is None else lambda ctx: bool(done),
+    )
     def row(ctx: "ppyy.Context") -> None:
         pass
 
-    if done is not None:
-        ppyy.done_when(lambda ctx: done)(row)
-    _name(row, label if len(label) <= 34 else Path(label).name, key_prefix + key)
+    return row

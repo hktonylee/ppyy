@@ -109,3 +109,4 @@ def pick(
                 )
                 change(cursor, selection)
                 rows = review()
+                save()
