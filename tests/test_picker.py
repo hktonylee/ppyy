@@ -12,7 +12,7 @@ from ppyy._picker import Row, pick
 @pytest.fixture
 def terminal(tmp_path, monkeypatch):
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
-    monkeypatch.setattr(ppyy, "_setups", {})
+    monkeypatch.setattr(ppyy._setup, "_setups", {})
     monkeypatch.setattr(ppyy.packages, "_managers", {})
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("sys.stdout.isatty", lambda: True)
@@ -51,7 +51,7 @@ def test_tree_edit_quit_resume_and_run(terminal, quit_key):
     ]
     execute_interactively()
     assert not calls
-    assert ppyy.decision_path().exists()
+    assert ppyy._decisions.decision_path().exists()
     terminal.reset_mock()
     terminal.getch.side_effect = [curses.KEY_RESIZE, curses.KEY_UP, curses.KEY_ENTER]
     execute_interactively()
@@ -59,7 +59,7 @@ def test_tree_edit_quit_resume_and_run(terminal, quit_key):
     assert lines[:2] == ["> app   ?      pip   [uv]", "    uv  ?      brew  [shell]"]
     assert lines[2].startswith("Enter Run")
     assert calls == ["shell", "uv", "app"]
-    assert not ppyy.decision_path().exists()
+    assert not ppyy._decisions.decision_path().exists()
 
 
 def test_save_without_executing(terminal, tmp_path):
@@ -77,7 +77,9 @@ def test_save_without_executing(terminal, tmp_path):
 
     terminal.getch.side_effect = [ord("s"), ord("q")]
     execute_interactively(state_path=state)
-    assert json.loads(state.read_text()) == {ppyy._key(tool): ppyy._key(first)}
+    assert json.loads(state.read_text()) == {
+        ppyy._setup._key(tool): ppyy._setup._key(first)
+    }
     lines = [call[0][2] for call in terminal.addstr.call_args_list]
     assert "s Save" in lines[1]
     assert lines[3].startswith("Saved")
@@ -411,13 +413,11 @@ def test_item_actions_are_scoped_to_the_saved_row(terminal, tmp_path):
     state = tmp_path / "state.yaml"
     ppyy.item("fd", section="Basic", cargo=lambda: calls.append("fd"))
     ppyy.item("rg", section="Basic", done=True, cargo=lambda: calls.append("rg"))
-    state.write_text("rerun:Basic / rg: Basic / rg.cargo\n")
     terminal.getch.side_effect = [curses.KEY_RIGHT, ord("s"), ord("q")]
     execute_interactively(state_path=state)
     assert not calls
-    assert ppyy.load(state) == {"Basic / fd": "cargo"}
+    assert ppyy._decisions.load(state) == {"Basic / fd": "cargo"}
     assert "Basic / fd: cargo" in state.read_text()
-    assert "rerun:" not in state.read_text()
     terminal.getch.side_effect = [10]
     execute_interactively(state_path=state)
     assert calls == ["fd"]
@@ -444,7 +444,7 @@ def test_completed_row_preserves_choice_until_needed_again(terminal, tmp_path):
     assert lines[0].split() == [">", "Tools"]
     assert lines[1].split() == ["tool", "✓"]
     assert calls == ["installed"]
-    assert ppyy.load(state) == {"Tools / tool": "install"}
+    assert ppyy._decisions.load(state) == {"Tools / tool": "install"}
 
     terminal.getch.side_effect = [10]
     done = False
@@ -583,7 +583,10 @@ def test_declarative_dependencies_are_editable_and_saved(terminal, tmp_path):
     lines = [call[0][2] for call in terminal.addstr.call_args_list[-5:]]
     assert "manager" in lines[1] and "[first]" in lines[1]
     assert "app" in lines[3] and "[install]" in lines[3]
-    assert ppyy.load(state) == {"Tools / manager": "first", "Apps / app": "install"}
+    assert ppyy._decisions.load(state) == {
+        "Tools / manager": "first",
+        "Apps / app": "install",
+    }
 
     terminal.getch.side_effect = [curses.KEY_DOWN, curses.KEY_RIGHT, 10]
     execute_interactively(state_path=state)
@@ -591,7 +594,7 @@ def test_declarative_dependencies_are_editable_and_saved(terminal, tmp_path):
     terminal.getch.side_effect = [curses.KEY_LEFT, 10]
     execute_interactively(state_path=state)
     assert calls == ["second", "app"]
-    assert set(ppyy.load(state).values()) == {"skip"}
+    assert set(ppyy._decisions.load(state).values()) == {"skip"}
 
 
 def test_switching_manager_releases_only_automatic_dependencies(
@@ -627,7 +630,7 @@ def test_switching_manager_releases_only_automatic_dependencies(
     ]
     execute_interactively(state_path=state)
     assert calls == ["python", "uv"]
-    assert ppyy.load(state) == {
+    assert ppyy._decisions.load(state) == {
         "Tools / cargo": "skip",
         "Tools / python": "run",
         "Apps / tool": "uv",
@@ -635,7 +638,7 @@ def test_switching_manager_releases_only_automatic_dependencies(
     terminal.getch.side_effect = [curses.KEY_LEFT, 10]
     execute_interactively(state_path=state)
     assert calls == ["python", "uv"]
-    assert set(ppyy.load(state).values()) == {"skip"}
+    assert set(ppyy._decisions.load(state).values()) == {"skip"}
 
 
 def test_satisfied_prerequisites_and_disabled_actions(terminal):
@@ -677,7 +680,7 @@ def test_numbered_prerequisite_confirmation(terminal, monkeypatch, tmp_path, cap
         execute_interactively(state_path=state)
     assert calls == ["manager", "tool"]
     assert "Required: manager → install" in capsys.readouterr().out
-    assert ppyy.load(state)["Tools / manager"] == "install"
+    assert ppyy._decisions.load(state)["Tools / manager"] == "install"
 
 
 def test_optional_file_dependencies(terminal, tmp_path):
@@ -718,7 +721,7 @@ def test_completion_after_review_skips_selected_branch(terminal, tmp_path):
 
     terminal.getch.side_effect = keys()
     execute_interactively(state_path=state)
-    assert ppyy.load(state) == {"Tools / tool": ppyy._key(install)}
+    assert ppyy._decisions.load(state) == {"Tools / tool": ppyy._setup._key(install)}
 
 
 def test_search_jumps_to_nested_item_without_running(terminal):
@@ -810,7 +813,7 @@ def test_grouped_actions_switch_prerequisites_and_resume(terminal, tmp_path):
     assert lines[-4][0:3] == ["cargo", "?", "[skip]"]
     assert lines[-3][0:4] == ["brew", "?", "skip", "[install]"]
     assert lines[-2] == [">", "hyperfine", "?", "skip", "cargo", "[brew]"]
-    assert ppyy.load(state) == {
+    assert ppyy._decisions.load(state) == {
         "Tools / cargo": "skip",
         "Tools / brew": "install",
         "Tools / hyperfine": "brew",
@@ -911,10 +914,102 @@ def test_section_helpers_share_picker_paths_and_requirements(
     state = tmp_path / "state.yaml"
     terminal.getch.side_effect = [curses.KEY_DOWN] * 3 + [curses.KEY_RIGHT, 27]
     execute_interactively(state_path=state)
-    assert ppyy.load(state) == {
+    assert ppyy._decisions.load(state) == {
         "Tools / cargo": "run",
         "Tools/CLI / fd": "cargo",
         "Tools/CLI / .config": "skip",
         "Tools/CLI / .config/link": "skip",
         "Tools/CLI / extra": "skip",
+    }
+
+
+@pytest.mark.parametrize("choice", ["append", "replace"])
+def test_file_conflicts_are_one_time_choices(terminal, tmp_path, choice):
+    files = ppyy.files
+    files.configure(root=tmp_path, home=tmp_path)
+    state = tmp_path / "state.yaml"
+    target = tmp_path / "config"
+    target.write_text("local\n")
+    (tmp_path / "sample").write_text("sample\n")
+    files.copy_sample("sample", "config", section="Files")
+    ppyy._decisions.save(state, {"Files / config": choice})
+    terminal.getch.side_effect = [10]
+    execute_interactively(state_path=state)
+    expected = "local\nsample\n" if choice == "append" else "sample\n"
+    assert target.read_text() == expected
+    assert ppyy._decisions.load(state) == {"Files / config": "skip"}
+    if choice == "replace":
+        target.write_text("later edits\n")
+    before = target.read_text()
+    ppyy._setup._setups.clear()
+    files.copy_sample("sample", "config", section="Files")
+    terminal.getch.side_effect = [10]
+    execute_interactively(state_path=state)
+    assert target.read_text() == before
+
+
+def test_consumed_choice_saved_before_later_failure(terminal, tmp_path):
+    files = ppyy.files
+    files.configure(root=tmp_path, home=tmp_path)
+    state = tmp_path / "state.yaml"
+    (tmp_path / "source").write_text("sample")
+    (tmp_path / "config").write_text("local")
+    files.link("source", "config", section="Files")
+
+    @ppyy.setup("next", section="Files")
+    def fail():
+        raise KeyboardInterrupt
+
+    ppyy._decisions.save(
+        state, {"Files / config": "backup_and_link", "Files / next": "run"}
+    )
+    terminal.getch.side_effect = [10]
+    with pytest.raises(KeyboardInterrupt):
+        execute_interactively(state_path=state)
+    assert (tmp_path / "config.bak").read_text() == "local"
+    assert ppyy._decisions.load(state) == {
+        "Files / config": "skip",
+        "Files / next": "run",
+    }
+
+
+def test_failed_file_choice_can_be_retried(terminal, tmp_path):
+    files = ppyy.files
+    files.configure(root=tmp_path, home=tmp_path)
+    state = tmp_path / "state.yaml"
+    (tmp_path / "source").touch()
+    (tmp_path / "config").touch()
+    (tmp_path / "config.bak").touch()
+    files.link("source", "config", section="Files")
+    ppyy._decisions.save(state, {"Files / config": "backup_and_link"})
+    terminal.getch.side_effect = [10]
+    with pytest.raises(FileExistsError):
+        execute_interactively(state_path=state)
+    assert ppyy._decisions.load(state)["Files / config"] == "backup_and_link"
+
+
+def test_file_rows_with_same_label_have_independent_choices(
+    terminal, tmp_path, monkeypatch
+):
+    files = ppyy.files
+    files.configure(root=tmp_path, home=tmp_path)
+    monkeypatch.setattr("platform.release", lambda: "microsoft")
+    state = tmp_path / "state.yaml"
+    for folder in ("first", "second"):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "config").write_text("marker\n")
+        files.patch_if_exists(
+            folder + "/config", section="Files", marker="marker", text="new"
+        )
+        files.windows_link("missing", folder, section="Files")
+    ppyy._decisions.save(state, {"Files / first/config": "patch"})
+    terminal.getch.side_effect = [10]
+    execute_interactively(state_path=state)
+    assert (tmp_path / "first/config").read_text() == "marker\nnew\n"
+    assert (tmp_path / "second/config").read_text() == "marker\n"
+    assert ppyy._decisions.load(state) == {
+        "Files / first/config": "patch",
+        "Files / second/config": "skip",
+        "Files / Windows symlink first": "skip",
+        "Files / Windows symlink second": "skip",
     }

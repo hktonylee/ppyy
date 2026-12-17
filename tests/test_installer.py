@@ -10,53 +10,24 @@ from ppyy import files, item, packages, platform
 
 
 def test_item_restores_script_keys(monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr(ppyy, "_setups", {})
+    monkeypatch.setattr(ppyy._setup, "_setups", {})
     monkeypatch.setattr("sys.stdin.isatty", lambda: False)
     monkeypatch.setattr("builtins.input", lambda prompt: "y")
     calls = []
     item("empty", section="Empty")
     item("tool", section="Tools/Python", done=False, uv=lambda: calls.append("uv"))
-    files.file_item(".rc", section="Config", copy=lambda: pytest.fail())
+    item(".rc", section="Config", copy=lambda: pytest.fail())
     item("installed", section="Tools", done=True, install=lambda: pytest.fail())
     state = tmp_path / "state"
     saved = {
-        "__main__.Tools/Python / tool": "__main__.Tools/Python / tool.uv",
-        "__main__.file:Config / .rc": "__main__.skip",
+        "Tools/Python / tool": "uv",
+        "Config / .rc": "skip",
     }
     state.write_text(json.dumps(saved))
     ppyy.execute_interactively(state_path=state)
     assert calls == ["uv"]
     assert "Tools/Python / tool → uv" in capsys.readouterr().out
     assert json.loads(state.read_text()) == saved
-
-
-def test_readable_state_round_trip(tmp_path):
-    from ppyy._decisions import load, save
-
-    path = tmp_path / "state"
-    path.write_text(
-        json.dumps(
-            {
-                "__main__.Basic / rg": "__main__.Basic / rg.cargo",
-                "__main__.file:Shell / .rc": "__main__.skip",
-                "rerun:__main__.Basic / fd": "__main__.Basic / fd.brew",
-                "rerun:file:Shell / .rc.local": "Shell / .rc.local.link",
-                "tools.task": "tools.__main__.action",
-            }
-        )
-    )
-    choices = load(path)
-    save(path, choices)
-    assert (
-        path.read_text()
-        == """{
-  "Basic / rg": "cargo",
-  "Shell / .rc": "skip",
-  "tools.task": "tools.__main__.action"
-}
-"""
-    )
-    assert load(path) == choices
 
 
 def test_platform(monkeypatch):
@@ -100,7 +71,7 @@ def test_ubuntu_before(monkeypatch, version, expected):
 
 @pytest.fixture
 def managers(monkeypatch):
-    monkeypatch.setattr(ppyy, "_setups", {})
+    monkeypatch.setattr(ppyy._setup, "_setups", {})
     monkeypatch.setattr(packages, "_managers", {})
     monkeypatch.setattr("shutil.which", lambda name: None)
     return Mock()
@@ -144,7 +115,7 @@ def test_item_action_needs(managers):
         action_needs={"custom": runtime},
         custom=lambda: managers("app"),
     )
-    eligible, _ = ppyy._eligibility()
+    eligible, _ = ppyy._resolver._eligibility()
     assert eligible(task)
     ppyy.execute(task)
     assert [args for args, _ in managers.call_args_list] == [("runtime",), ("app",)]
@@ -203,7 +174,7 @@ def test_invalid_manager_declarations(managers):
 def test_configure_files(tmp_path, monkeypatch):
     from ppyy.files import directory, link
 
-    monkeypatch.setattr(ppyy, "_setups", {})
+    monkeypatch.setattr(ppyy._setup, "_setups", {})
     home = tmp_path / "home"
     home.mkdir()
     root = tmp_path / "repo"
@@ -215,8 +186,10 @@ def test_configure_files(tmp_path, monkeypatch):
     second = directory("dir", section="New")
     assert first is not second
     link("source", "dir/link", section="New")
-    task = next(task for task in ppyy._setups if task.__name__ == "dir/link")
-    assert ppyy._setups[task].need == (second,)
+    task = next(
+        task for task in ppyy._setup._setups if ppyy._setup._name(task) == "dir/link"
+    )
+    assert ppyy._setup._setups[task].need == (second,)
     ppyy.execute(task)
     assert (home / "dir/link").samefile(root / "source")
 
@@ -225,10 +198,10 @@ def test_configure_files(tmp_path, monkeypatch):
 def catalog(tmp_path, monkeypatch):
     actions = {}
 
-    def capture(label, *, section, **options):
-        actions[label] = options
+    def capture(label, methods, *, done, **options):
+        actions[label] = dict(methods, done=done)
 
-    monkeypatch.setattr(files, "item", capture)
+    monkeypatch.setattr(ppyy._setup, "_register_item", capture)
     source = tmp_path / "source"
     source.write_text("sample")
     files.configure(root=tmp_path, home=tmp_path)
@@ -260,19 +233,19 @@ def test_directories_and_links(catalog):
     (root / "wrong").symlink_to("missing")
     plan.link(source, "wrong", section="Config")
     plan.hardlink(source, "dir", section="Config")
-    assert "wrong" not in actions and actions["dir"]["done"] is False
+    assert "wrong" not in actions and actions["dir"]["done"]() is True
 
 
 @pytest.mark.parametrize("directory", [False, True])
 def test_symlink_completion_is_live(tmp_path, monkeypatch, directory):
-    monkeypatch.setattr(ppyy, "_setups", {})
+    monkeypatch.setattr(ppyy._setup, "_setups", {})
     source = tmp_path / "source"
     source.mkdir() if directory else source.touch()
     target = tmp_path / "link"
     files.configure(root=tmp_path, home=tmp_path)
     files.link(source, "link", section="Config")
-    task = next(task for task, spec in ppyy._setups.items() if spec.optional)
-    (done,) = ppyy._setups[task].done_when
+    task = next(task for task, spec in ppyy._setup._setups.items() if spec.optional)
+    (done,) = ppyy._setup._setups[task].done_when
     assert not done()
     target.symlink_to("source")
     assert done()
@@ -307,14 +280,14 @@ def test_link_conflicts_and_rollback(catalog):
 
 
 def test_initial_copy_needs_parent_and_extra_task(tmp_path, monkeypatch):
-    monkeypatch.setattr(ppyy, "_setups", {})
+    monkeypatch.setattr(ppyy._setup, "_setups", {})
     files.configure(root=tmp_path, home=tmp_path)
     (tmp_path / "sample").write_text("sample")
     backup = files.directory("backup", section="Config")
     parent = files.directory("dir", section="Config")
     files.copy_sample("sample", "dir/config", section="Config", need=[backup])
-    task = next(t for t in ppyy._setups if t.__name__ == "dir/config")
-    assert ppyy._setups[task].need == (parent, backup)
+    task = next(t for t in ppyy._setup._setups if ppyy._setup._name(t) == "dir/config")
+    assert ppyy._setup._setups[task].need == (parent, backup)
     ppyy.execute(task)
     assert (tmp_path / "backup").is_dir()
     assert (tmp_path / "dir/config").read_text() == "sample"
@@ -333,7 +306,7 @@ def test_copy_sample(catalog, monkeypatch):
     assert target.read_text() == "sample"
     plan.copy_sample(source, "dir/config", section="Config")
     options = actions["dir/config"]
-    assert options["done"]
+    assert options["done"]()
     options["append"]()
     assert target.read_text() == "samplesample"
     options["replace"]()
@@ -369,7 +342,7 @@ def test_file_edits(tmp_path):
         files.inject(path, "unknown", "other")
 
 
-def test_link_choices_switch_only_known_links(catalog):
+def test_link_choices_leave_existing_links_alone(catalog):
     plan, actions, source = catalog
     target = source.parent / "config"
     other = source.parent / "other"
@@ -387,10 +360,9 @@ def test_link_choices_switch_only_known_links(catalog):
         options["old"]()
     assert target.samefile(source)
     other.write_text("old")
-    options["old"]()
-    assert target.samefile(other)
     with pytest.raises(FileExistsError):
-        options["new"]()
+        options["old"]()
+    assert target.samefile(source)
 
     actions.clear()
     target.unlink()
@@ -421,17 +393,17 @@ def test_copy_choices(catalog):
     other.write_text("full")
     choices = {"minimal": "source", "full": other}
     plan.copy_sample(section="Tools", dst="dir/config", choices=choices, private=True)
-    assert not actions["dir/config"]["done"]
+    assert not actions["dir/config"]["done"]()
     actions["dir"]["mkdir"]()
     actions["dir/config"]["minimal"]()
     assert target.read_bytes() == source.read_bytes()
     assert target.stat().st_mode & 0o777 == 0o600
 
     plan.copy_sample(section="Tools", dst="dir/config", choices=choices)
-    assert actions["dir/config"]["done"]
+    assert actions["dir/config"]["done"]()
     target.write_text("local")
     plan.copy_sample(section="Tools", dst="dir/config", choices=choices)
-    assert not actions["dir/config"]["done"]
+    assert not actions["dir/config"]["done"]()
     other.unlink()
     with pytest.raises(FileNotFoundError):
         actions["dir/config"]["backup_full"]()
@@ -493,18 +465,18 @@ def test_windows_link_status(tmp_path, monkeypatch):
 
 
 def test_windows_link_preview(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(ppyy, "_setups", {})
+    monkeypatch.setattr(ppyy._setup, "_setups", {})
     monkeypatch.setattr("platform.release", lambda: "Linux")
     convert = Mock(return_value=Mock(stdout="C:/user's home/config\n"))
     monkeypatch.setattr(files, "run", convert)
-    assert files.windows_link == files._files.windows_link
+
     files.configure(root=tmp_path, home=tmp_path)
     files.windows_link("config", r"$env:USERPROFILE\config", section="Tools")
-    (task,) = ppyy._setups
-    eligible, _ = ppyy._eligibility()
+    (task,) = ppyy._setup._setups
+    eligible, _ = ppyy._resolver._eligibility()
     assert not eligible(task)
     monkeypatch.setattr("platform.release", lambda: "microsoft")
-    eligible, _ = ppyy._eligibility()
+    eligible, _ = ppyy._resolver._eligibility()
     assert eligible(task)
     assert capsys.readouterr().out == ""
     task()
@@ -518,7 +490,7 @@ def test_windows_link_preview(tmp_path, monkeypatch, capsys):
 
 
 def test_patch_if_exists_after_prerequisite(tmp_path, monkeypatch):
-    monkeypatch.setattr(ppyy, "_setups", {})
+    monkeypatch.setattr(ppyy._setup, "_setups", {})
     home = tmp_path / "home"
     home.mkdir()
     files.configure(root=tmp_path, home=home)
@@ -534,7 +506,7 @@ def test_patch_if_exists_after_prerequisite(tmp_path, monkeypatch):
     task = files.patch_if_exists(
         "config", marker="marker", src="snippet", need=[create], section="Tools"
     )
-    assert ppyy._key(task) == "Tools / config"
+    assert ppyy._setup._key(task) == "Tools / config"
     ppyy.execute(task)
     ppyy.execute(task)
     assert calls == ["create"]
@@ -634,3 +606,33 @@ def test_bind_mount_escaped_paths(catalog, monkeypatch, tmp_path):
     assert r"src\040dir" in entry and r"mount\040dir" in entry
     table.write_text(entry)
     assert row["done"]()
+
+
+def test_package_rechecks_after_manager_install(managers, monkeypatch):
+    available = set()
+    monkeypatch.setattr("shutil.which", available.__contains__)
+    ppyy.package_manager("custom", need=["runtime"])(managers)
+
+    @ppyy.setup("runtime", section="Tools")
+    def runtime():
+        available.add("alias")
+
+    task = ppyy.package("tool,alias", section="Tools", custom=...)
+    ppyy.execute(task)
+    assert available == {"alias"}
+    managers.assert_not_called()
+
+
+def test_live_directory_and_copy_checks(catalog):
+    plan, actions, source = catalog
+    plan.copy_sample("source", "dir/config", section="Files")
+    folder = source.parent / "dir"
+    assert not actions["dir"]["done"]()
+    folder.mkdir()
+    assert actions["dir"]["done"]()
+    assert not actions["dir/config"]["done"]()
+    target = folder / "config"
+    target.write_bytes(source.read_bytes())
+    assert actions["dir/config"]["done"]()
+    target.write_text("edited")
+    assert not actions["dir/config"]["done"]()

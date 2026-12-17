@@ -3,7 +3,6 @@
 import hashlib
 import json
 import os
-import re
 import sys
 import tempfile
 from contextlib import suppress
@@ -36,24 +35,7 @@ def load(path: Path) -> Dict[str, str]:
         isinstance(key, str) and isinstance(value, str) for key, value in data.items()
     ):
         raise ValueError(f"Expected a mapping of task names to action names in {path}")
-    # Older scripts qualified both tasks and actions with __main__.
-    prefix = re.compile(r"^__main__\.")
-    file_row = re.compile(r"^file:(?=.+ / )")
-    choices: Dict[str, str] = {}
-    for key, value in data.items():
-        key = prefix.sub("", key)
-        value = prefix.sub("", value)
-        if key.startswith("rerun:"):
-            continue
-        # Old item actions repeated the row label without its file: prefix.
-        label, _, action = value.rpartition(".")
-        if " / " in label and key.endswith(label):
-            value = action
-        # Prefer a current selection if both formats occur in the same file.
-        row = file_row.sub("", key)
-        if row == key or row not in choices:
-            choices[row] = value
-    return choices
+    return data
 
 
 def save(path: Path, decisions: Dict[str, str]) -> None:

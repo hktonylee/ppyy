@@ -5,9 +5,8 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Callable, Dict, List, Optional, Sequence, Tuple, TypeVar
 
-import ppyy
-
-from ._items import Action
+from . import _setup
+from ._setup import Action, Predicate, Task, _Action, _Setup
 
 _Installer = TypeVar("_Installer", bound=Callable[..., object])
 
@@ -16,7 +15,7 @@ _Installer = TypeVar("_Installer", bound=Callable[..., object])
 class _Manager:
     install: Callable[..., object]
     need: Tuple[str, ...]
-    conditions: List["ppyy.Predicate"]
+    conditions: List[Predicate]
 
     def available(self) -> bool:
         return all(check() for check in self.conditions)
@@ -29,22 +28,22 @@ def package_manager(
     name: str,
     *,
     need: Sequence[str] = (),
-    enabled: Optional["ppyy.Predicate"] = None,
-    disabled: Optional["ppyy.Predicate"] = None,
-    enabled_any: Sequence["ppyy.Predicate"] = (),
-    enabled_all: Sequence["ppyy.Predicate"] = (),
-    disabled_any: Sequence["ppyy.Predicate"] = (),
-    disabled_all: Sequence["ppyy.Predicate"] = (),
+    enabled: Optional[Predicate] = None,
+    disabled: Optional[Predicate] = None,
+    enabled_any: Sequence[Predicate] = (),
+    enabled_all: Sequence[Predicate] = (),
+    disabled_any: Sequence[Predicate] = (),
+    disabled_all: Sequence[Predicate] = (),
 ) -> Callable[[_Installer], _Installer]:
     """Register an installer whose prerequisites are setup labels."""
-    matches = ppyy._availability(
+    matches = _setup._availability(
         enabled, disabled, enabled_any, enabled_all, disabled_any, disabled_all
     )
 
     def register(install: _Installer) -> _Installer:
         if name in _managers:
             raise ValueError(f"Duplicate package manager: {name}")
-        conditions = [check for _, check in ppyy._sections]
+        conditions = [check for _, check in _setup._sections]
         _managers[name] = _Manager(install, tuple(need), conditions + [matches])
         return install
 
@@ -52,33 +51,36 @@ def package_manager(
 
 
 def _resolve(
-    setups: Dict["ppyy.Task", "ppyy._Setup"],
-) -> Dict["ppyy.Task", "ppyy._Setup"]:
+    setups: Dict[Task, _Setup],
+) -> Dict[Task, _Setup]:
     """Resolve managers after all sections and package choices are registered."""
-    labels: Dict[str, List[ppyy.Task]] = {}
+    labels: Dict[str, List[Task]] = {}
     for task, spec in setups.items():
         if spec.label:
             labels.setdefault(spec.label, []).append(task)
 
     result = setups.copy()
-    for option, spec in setups.items():
-        if spec.manager is None:
-            continue
-        manager = _managers.get(spec.manager)
-        if manager is None:
-            raise ValueError(f"Unknown package manager: {spec.manager}")
-        required = []
-        for label in manager.need:
-            matches = labels.get(label, [])
-            if len(matches) != 1:
-                raise ValueError(
-                    f"Manager {spec.manager} requires a unique setup label "
-                    f"{label!r}, found {len(matches)}"
-                )
-            required.append(matches[0])
-        result[option] = ppyy._Setup(
-            need=tuple(required), conditions=manager.conditions
-        )
+    for spec in setups.values():
+        for option in spec.need_first:
+            if not isinstance(option, _Action) or not option.managed:
+                continue
+            manager = _managers.get(option.name)
+            if manager is None:
+                raise ValueError(f"Unknown package manager: {option.name}")
+            required = []
+            for label in manager.need:
+                matches = labels.get(label, [])
+                if len(matches) != 1:
+                    raise ValueError(
+                        f"Manager {option.name} requires a unique setup label "
+                        f"{label!r}, found {len(matches)}"
+                    )
+                required.append(matches[0])
+            result[option] = _Setup(
+                need=tuple(required),
+                conditions=manager.conditions,
+                done_when=spec.done_when,
+            )
     return result
 
 
@@ -90,12 +92,13 @@ def package(
     binary: str,
     *,
     section: Optional[str] = None,
-    need: Sequence[Optional["ppyy.Task"]] = (),
+    need: Sequence[Optional[Task]] = (),
     **methods: object,
-) -> Optional["ppyy.Task"]:
+) -> Optional[Task]:
     """Offer managers in keyword order. Ellipsis uses the first binary alias."""
     aliases = binary.split(",")
     actions: Dict[str, Action] = {}
+    managed = []
     for name, value in methods.items():
         if callable(value):
             actions[name] = value
@@ -111,27 +114,18 @@ def package(
             raise TypeError(
                 f"{name} expects ..., a string, a list of strings or a callable"
             )
+        managed.append(name)
         actions[name] = partial(_install, name, args)
 
-    installed = any(shutil.which(name) for name in aliases)
-    row = ppyy.item(
-        binary,
-        section=section,
-        done=installed,
-        need=need,
-        action_needs=None,
-        **actions,
+    def installed() -> bool:
+        return any(shutil.which(name) for name in aliases)
+
+    row = _setup._register_item(
+        binary, actions, section=section, done=installed, need=need, managed=managed
     )
-    if row:
-        spec = ppyy._setups[row]
-        # A completed row bypasses its prerequisites, but still needs a
-        # platform-appropriate method to belong in the picker.
-        if installed and not any(callable(value) for value in methods.values()):
-            spec.conditions.append(
-                lambda: any(_managers[key].available() for key in methods)
-            )
-        for option in spec.need_first:
-            name = option.__name__
-            if not callable(methods[name]):
-                ppyy._setups[option] = ppyy._Setup(manager=name)
+    # Completed packages still need a method available on this platform.
+    if row and len(managed) == len(actions):
+        _setup._setups[row].conditions.append(
+            lambda: any(_managers[name].available() for name in managed)
+        )
     return row

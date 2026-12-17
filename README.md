@@ -173,8 +173,8 @@ pp.files.copy_sample(
 )
 ```
 
-A matching link or sample shows ✓. You can switch between known symlink
-targets. Other symlinks and directories are left alone. For an existing
+A matching link or sample shows ✓ and is read-only in the picker.
+Existing symlinks are left alone. For an existing
 regular file, `backup_<name>` keeps the original as `.bak` and refuses to
 overwrite an existing backup.
 
@@ -191,8 +191,13 @@ an unconditional task without a picker row.
 To migrate an existing script, change `@setup("Tools", "Editor")` to
 `@setup("Editor", section="Tools")` or put `@setup("Editor")` inside
 `@setup_section("Tools")`. The same keyword-only `section=` option applies
-to `item`, `package`, `file_item`, and file helpers. Keeping section paths
-and labels unchanged preserves saved choices.
+to `item`, `package`, and file helpers. Use `pp.item` in place of
+`pp.files.file_item` and plain functions in place of `@predicate`.
+
+By default, `setup` and `item` use the section and label as the saved key.
+Set `identifier=` to keep a stable key when a label changes. The
+`patch_if_exists` and `windows_link` helpers include the destination in
+their default keys so same-named files can have independent choices.
 
 - `need=[a, b]` requires both tasks in list order. A completed task already
   satisfies the requirement. An unavailable prerequisite blocks its parent.
@@ -352,8 +357,11 @@ run `from ppyy._decisions import decision_path` and
 To keep choices after success, pass an explicit file path. Missing parent
 directories are created on save. Use `.yaml` or `.yml` for YAML. Other paths use
 JSON. Each `item()` row stores the action name alone, for example
-`Basic / fd: cargo`. Older files with `__main__.` or `file:` prefixes or repeated row names
-still load and are shortened on the next save. Numbered prompts ask for confirmation before
+`Basic / fd: cargo`. Only current keys are recognized.
+After a file conflict action such as append, replace, backup, edit or patch
+succeeds, ppyy immediately saves **skip** for that row. If a later task
+fails, restarting won't repeat the edit. Viewing a diff keeps the selection.
+Numbered prompts ask for confirmation before
 running a plan that reuses persistent choices.
 
 ```python

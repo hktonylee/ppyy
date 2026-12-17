@@ -12,7 +12,7 @@ class CommandTests(TestCase):
         result = run(sys.executable, "-c", "print(42)", capture_output=True, text=True)
         self.assertEqual(result.stdout, "42\n")
 
-    @patch("ppyy.sys.version_info", (3, 6))
+    @patch("ppyy._commands.sys.version_info", (3, 6))
     def test_legacy_subprocess_options(self):
         result = run(sys.executable, "-c", "print(42)", capture_output=True, text=True)
         self.assertEqual(result.stdout, "42\n")
@@ -22,7 +22,7 @@ class CommandTests(TestCase):
         with self.assertRaises(ValueError):
             run("echo", capture_output=True, stdout=subprocess.PIPE)
 
-    @patch("ppyy.sys.version_info", (3, 10))
+    @patch("ppyy._commands.sys.version_info", (3, 10))
     def test_modern_subprocess_options(self):
         with patch("subprocess.run") as invoke:
             run("echo", text=True, capture_output=True)
@@ -54,7 +54,7 @@ class CommandTests(TestCase):
         self.assertEqual(result.stdout, "-y:two words\n")
 
     def test_shell_path_export_is_opt_in(self):
-        with patch("ppyy._shell_path") as probe:
+        with patch("ppyy._commands._shell_path") as probe:
             run_shell("true")
             probe.assert_not_called()
 
@@ -87,7 +87,7 @@ class CommandTests(TestCase):
             self.assertEqual(os.environ["PATH"], "/bin")
 
     def test_failed_script_skips_second_probe(self):
-        with patch("ppyy._shell_path", return_value=[]) as probe:
+        with patch("ppyy._commands._shell_path", return_value=[]) as probe:
             with self.assertRaises(subprocess.CalledProcessError):
                 run_shell("exit 3", export_path=True)
             probe.assert_called_once_with()

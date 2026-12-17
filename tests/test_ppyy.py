@@ -4,13 +4,13 @@ from unittest.mock import patch
 import pytest
 
 import ppyy
-from ppyy import execute, execute_interactively, predicate
+from ppyy import execute, execute_interactively
 
 
 @pytest.fixture(autouse=True)
 def isolated_tasks(monkeypatch, tmp_path):
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
-    monkeypatch.setattr(ppyy, "_setups", {})
+    monkeypatch.setattr(ppyy._setup, "_setups", {})
 
 
 def test_setup_preserves_function_and_checks_conditions_when_resolving():
@@ -28,12 +28,10 @@ def test_setup_preserves_function_and_checks_conditions_when_resolving():
     assert calls == ["called"]
 
 
-@predicate
 def unix():
     return sys.platform in ("linux", "macos")
 
 
-@predicate
 def macos():
     return sys.platform == "macos"
 
@@ -244,12 +242,12 @@ def test_interrupted_planning_and_execution():
     with patch("builtins.input", side_effect=["2"]), pytest.raises(KeyboardInterrupt):
         execute_interactively()
     assert calls == ["b", "inner", "outer"]
-    assert ppyy.decision_path().exists()
+    assert ppyy._decisions.decision_path().exists()
 
     with patch("builtins.input", side_effect=AssertionError):
         execute_interactively()
     assert calls == ["b", "inner", "outer"] * 2
-    assert not ppyy.decision_path().exists()
+    assert not ppyy._decisions.decision_path().exists()
 
 
 def test_recheck_before_resume():
@@ -302,15 +300,14 @@ def test_cycle_in_optional_path():
 
 
 def test_private_directory():
-    ppyy.decision_path().parent.chmod(0o755)
+    ppyy._decisions.decision_path().parent.chmod(0o755)
     with pytest.raises(PermissionError):
-        ppyy.decision_path()
+        ppyy._decisions.decision_path()
 
 
 def test_completed_dependency_on_restart():
     calls = []
 
-    @predicate
     def installed():
         return "install" in calls
 
@@ -344,7 +341,7 @@ def test_completed_root():
     execute(app)
     with patch("builtins.input", side_effect=AssertionError):
         execute_interactively()
-    assert not ppyy.decision_path().exists()
+    assert not ppyy._decisions.decision_path().exists()
 
 
 def test_later_choice_already_satisfied():
@@ -413,49 +410,28 @@ def test_failed_save_preserves_previous_state(tmp_path):
     with patch("ppyy._decisions.os.replace", side_effect=OSError), pytest.raises(
         OSError
     ):
-        ppyy.save(path, {"tool": "brew"})
+        ppyy._decisions.save(path, {"tool": "brew"})
     assert path.read_text() == "{}"
     assert list(tmp_path.iterdir()) == [path]
-
-
-def test_legacy_file_choices_migrate_on_save(tmp_path):
-    path = tmp_path / "state.yaml"
-    saved = {
-        "file:SSH / Host dev": "append",
-        "rerun:__main__.file:Shell / .rc": "link",
-        "Shell / config": "skip",
-        "file:Shell / config": "copy",
-        "file:other": "unchanged",
-    }
-    ppyy.save(path, saved)
-    choices = ppyy.load(path)
-    assert choices == {
-        "SSH / Host dev": "append",
-        "Shell / config": "skip",
-        "file:other": "unchanged",
-    }
-    ppyy.save(path, choices)
-    assert "file:SSH" not in path.read_text()
-    assert ppyy.load(path) == choices
 
 
 def test_yaml_decisions(tmp_path):
     path = tmp_path / "state.yml"
     path.touch()
-    assert ppyy.load(path) == {}
+    assert ppyy._decisions.load(path) == {}
     choices = {
         "Tools / café": "uv",
         "Basic / rg": "skip",
         "Shell / .rc": "on",
     }
-    ppyy.save(path, choices)
+    ppyy._decisions.save(path, choices)
     assert path.read_text(encoding="utf-8").startswith(
         "Tools / café: uv\nBasic / rg: skip\n"
     )
-    assert ppyy.load(path) == choices
+    assert ppyy._decisions.load(path) == choices
     path.write_text("tool: [invalid]")
     with pytest.raises(ValueError, match="mapping"):
-        ppyy.load(path)
+        ppyy._decisions.load(path)
 
 
 @pytest.mark.parametrize("interactive", [False, True])
@@ -715,7 +691,7 @@ def test_sections_register_once_and_export_dependencies():
         return extra
 
     assert calls == ["register"]
-    assert [ppyy._key(task) for task in ppyy._setups] == [
+    assert [ppyy._setup._key(task) for task in ppyy._setup._setups] == [
         "Basic / cargo",
         "Tools/Extra / fd",
         "Tools / sibling",
@@ -765,6 +741,22 @@ def test_section_stack_restored_after_exception():
 
         return ppyy.item("tool", install=lambda: None)
 
-    assert ppyy._key(outer) == "Outer / tool"
+    assert ppyy._setup._key(outer) == "Outer / tool"
     with pytest.raises(ValueError, match="require a section"):
         ppyy.setup("outside")
+
+
+def test_picker_identity_preserves_function_metadata():
+    @ppyy.setup("Visible name", section="Tools", identifier="tool")
+    def install_tool():
+        pass
+
+    assert install_tool.__name__ == "install_tool"
+    assert install_tool.__module__ == __name__
+    assert ppyy._setup._key(install_tool) == "Tools / tool"
+
+    def plain():
+        pass
+
+    plain.__module__ = "__main__"
+    assert ppyy._setup._key(plain) == plain.__qualname__
