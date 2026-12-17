@@ -169,8 +169,8 @@ The first positional argument to `@setup` is the label. Inside a section,
 an unconditional task without a picker row.
 
 By default, `setup` and `item` use the section and label as the saved key.
-Set `identifier=` to keep a stable key when a label changes. The
-`patch_if_exists` and `windows_link` helpers include the destination in
+Set `key=` to replace the label in the saved key while keeping the section.
+The `patch_if_exists` and `windows_link` helpers include the destination in
 their default keys so same-named files can have independent choices.
 
 - `need=[a, b]` requires both tasks in list order. A completed task already

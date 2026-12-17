@@ -747,7 +747,7 @@ def test_section_stack_restored_after_exception():
 
 
 def test_picker_identity_preserves_function_metadata():
-    @ppyy.setup("Visible name", section="Tools", identifier="tool")
+    @ppyy.setup("Visible name", section="Tools", key="tool")
     def install_tool():
         pass
 

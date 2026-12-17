@@ -248,7 +248,7 @@ def windows_link(
     src: _Path,
     dst: str,
     *,
-    identifier: Optional[str] = None,
+    key: Optional[str] = None,
     section: Optional[str] = None,
 ) -> None:
     """Offer a WSL-only preview. dst is a trusted PowerShell path expression."""
@@ -256,7 +256,7 @@ def windows_link(
 
     @setup(
         "Windows symlink",
-        identifier=identifier or f"Windows symlink {dst}",
+        key=key or f"Windows symlink {dst}",
         section=section,
         action="show",
         enabled=is_wsl,
@@ -382,7 +382,7 @@ def patch_if_exists(
     src: Optional[_Path] = None,
     text: Optional[str] = None,
     before: bool = False,
-    identifier: Optional[str] = None,
+    key: Optional[str] = None,
     section: Optional[str] = None,
     need: Sequence[Optional[Task]] = (),
 ) -> Optional[Task]:
@@ -400,7 +400,7 @@ def patch_if_exists(
 
     @setup(
         target.name,
-        identifier=identifier or str(dst),
+        key=key or str(dst),
         section=section,
         action="patch",
         once=True,

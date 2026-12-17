@@ -130,7 +130,7 @@ def test_item_falls_back_when_action_dependency_is_disabled(managers):
     task = item(
         "app",
         section="Tools",
-        identifier="my-app",
+        key="my-app",
         action_needs={"first": runtime},
         first=lambda: pytest.fail(),
         second=managers,

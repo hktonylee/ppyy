@@ -48,7 +48,7 @@ class _Setup:
     section: Optional[str] = None
     action: Optional[str] = None
     label: Optional[str] = None
-    identifier: Optional[str] = None
+    key: Optional[str] = None
 
 
 _setups: Dict[Task, _Setup] = {}
@@ -126,7 +126,7 @@ def setup(
     ask: bool = False,
     action: Optional[str] = None,
     once: bool = False,
-    identifier: Optional[str] = None,
+    key: Optional[str] = None,
     done_when: Optional[Predicate] = None,
     enabled: Optional[Predicate] = None,
     disabled: Optional[Predicate] = None,
@@ -169,7 +169,7 @@ def setup(
             if section and (label or not need_first):
                 name = label or _name(fn)
                 spec.label = name
-                spec.identifier = identifier or name
+                spec.key = key or name
                 spec.optional = spec.ask = True
                 if not need_first:
                     spec.action = action or "run"
@@ -186,8 +186,8 @@ def _key(task: Task) -> str:
     if isinstance(task, _Row):
         return task.key
     spec = _setups.get(task)
-    if spec and spec.identifier:
-        return f"{spec.section} / {spec.identifier}"
+    if spec and spec.key:
+        return f"{spec.section} / {spec.key}"
     if task.__module__ == "__main__":
         return task.__qualname__
     return f"{task.__module__}.{task.__qualname__}"
@@ -218,7 +218,7 @@ def item(
     done: Optional[Union[bool, Predicate]] = None,
     need: Sequence[Optional[Task]] = (),
     action_needs: Optional[Mapping[str, Task]] = None,
-    identifier: Optional[str] = None,
+    key: Optional[str] = None,
     **actions: Action,
 ) -> Optional[_Row]:
     """Register actions in preference order, with skip first."""
@@ -231,7 +231,7 @@ def item(
         @setup(
             label,
             section=section,
-            identifier=identifier,
+            key=key,
             action=name,
             need=required,
             done_when=done if callable(done) or done is None else lambda: done,
