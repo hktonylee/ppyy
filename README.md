@@ -11,34 +11,32 @@ Save as `install.py` and run `python install.py`. This example prints each step.
 ```python
 from shutil import which
 
-from ppyy import execute_interactively, setup
+from ppyy import execute_interactively, setup, setup_section
 from ppyy.platform import is_linux, is_macos
 
 
-@setup(
-    "Tools", "uv", action="install",
-    done_when=lambda: which("uv") is not None,
-)
-def install_uv():
-    print("Install uv")
+@setup_section("Tools")
+def tools():
+    @setup("uv", action="install", done_when=lambda: which("uv") is not None)
+    def install_uv():
+        print("Install uv")
 
-
-@setup(
-    "Tools/Python", "IPython", action="uv",
-    need=[install_uv],
-    enabled_any=[is_linux, is_macos],
-    done_when=lambda: which("ipython") is not None,
-)
-def install_ipython():
-    print("Install IPython with uv")
+    @setup_section("Python", enabled_any=[is_linux, is_macos])
+    def python():
+        @setup(
+            "IPython", action="uv", need=[install_uv],
+            done_when=lambda: which("ipython") is not None,
+        )
+        def install_ipython():
+            print("Install IPython with uv")
 
 
 if __name__ == "__main__":
     execute_interactively()
 ```
 
-Add another decorated function above the call to `execute_interactively()`.
-The section appears automatically. Select **uv** on the IPython row to
+Section functions run immediately to register tasks. Only selected tasks run
+during execution. Select **uv** on the IPython row to
 select the missing prerequisite too. Edit either row before pressing Enter.
 A completed prerequisite stays skipped.
 
@@ -52,26 +50,36 @@ section and label pairs so saved choices survive changes to the menu.
 from pathlib import Path
 from shutil import which
 
-from ppyy import command, execute_interactively, item
+from ppyy import command, execute_interactively, item, setup_section
 from ppyy.files import Files
 from ppyy.packages import package
-from ppyy.platform import is_macos
 
 files = Files(Path(__file__).resolve().parent, Path.home())
 
-item("Tools/Python", "ipython", done=which("ipython") is not None,
-     uv=command("uv", "tool", "install", "ipython"))
-package("Tools/CLI", "rg", cargo="ripgrep", brew="ripgrep", apt="ripgrep")
-if is_macos():
-    package("Tools/CLI", "gsed", brew="gnu-sed")
-files.directory("Shell", ".config/shell")
-files.link("Shell", "aliases", ".config/shell/aliases")
-files.copy_sample("Shell", "profile.sample", ".profile", private=True)
+@setup_section("Tools")
+def tools():
+    @setup_section("Python")
+    def python():
+        item("ipython", done=lambda: which("ipython") is not None,
+             uv=command("uv", "tool", "install", "ipython"))
+
+    @setup_section("CLI")
+    def cli():
+        package("rg", cargo="ripgrep", brew="ripgrep", apt="ripgrep")
+        package("gsed", brew="gnu-sed")
+
+
+@setup_section("Shell")
+def shell():
+    files.directory(".config/shell")
+    files.link("aliases", ".config/shell/aliases")
+    files.copy_sample("profile.sample", ".profile", private=True)
+
 
 execute_interactively()
 ```
 
-- `item` accepts a boolean `done` snapshot. Omit it for unknown status.
+- `item` accepts a boolean or a zero-argument predicate for `done`. Omit it for unknown status.
   Rows with no actions are omitted. Use `need=[task]` for all choices or
   `action_needs={"cargo": install_cargo}` for a single choice. The return
   value is the task, or `None` for an omitted row. A missing required row
@@ -103,12 +111,12 @@ The picker lists them in mapping order after **skip**.
 
 ```python
 files.link(
-    "Tmux",
+    section="Tmux",
     dst=".tmux_mouse.conf",
     choices={"new": "tmux/mouse_new.conf", "old": "tmux/mouse_old.conf"},
 )
 files.copy_sample(
-    "Tmux",
+    section="Tmux",
     dst=".tmux.conf",
     choices={"minimal": "tmux/minimal.conf", "full": "tmux/full.conf"},
 )
@@ -125,16 +133,22 @@ overwrite an existing backup.
 Calling the function directly bypasses those checks. Leave ordinary helpers
 and generators undecorated.
 
-Use `@setup()` for an unconditional task. Pass
-`section` and `label` as the first two arguments. All other options are
-keyword-only.
+The first positional argument to `@setup` is the label. Inside a section,
+`@setup()` uses the function name. Outside a section, `@setup()` declares
+an unconditional task without a picker row.
+
+To migrate an existing script, change `@setup("Tools", "Editor")` to
+`@setup("Editor", section="Tools")` or put `@setup("Editor")` inside
+`@setup_section("Tools")`. The same keyword-only `section=` option applies
+to `item`, `package`, `file_item`, and file helpers. Keeping section paths
+and labels unchanged preserves saved choices.
 
 - `need=[a, b]` requires both tasks in list order. A completed task already
   satisfies the requirement. An unavailable prerequisite blocks its parent.
 - `need_first=[a, b]` requires one runnable alternative. Set `ask=True` to
   choose among eligible alternatives. Shared prerequisites run once.
-- `@setup("Tools")` adds a selectable **skip / run** row for a single action.
-  `@setup("Tools", "Editor", action="install")` names the row and replaces **run**.
+- Inside a section, `@setup("Editor")` adds a selectable **skip / run** row for a single action.
+  `@setup("Editor", action="install")` names the row and replaces **run**.
   Repeat the section and label with different action names to offer multiple choices.
   Use `need_first` on a separate row when a function must run after a chosen prerequisite.
 - `done_when=check` marks the task complete when `check()` returns true.
@@ -144,17 +158,17 @@ keyword-only.
 from ppyy import execute_interactively, setup
 
 
-@setup("Tools", "uv", action="install")
+@setup("uv", section="Tools", action="install")
 def install_uv():
     print("Install uv")
 
 
-@setup("Tools", "Editor", action="uv", need=[install_uv])
+@setup("Editor", section="Tools", action="uv", need=[install_uv])
 def via_uv():
     print("Install with uv")
 
 
-@setup("Tools", "Editor", action="pip")
+@setup("Editor", section="Tools", action="pip")
 def via_pip():
     print("Install with pip")
 
@@ -232,10 +246,40 @@ Tasks and predicates take no arguments. Use closures to share local state.
 For unattended use, import `execute` from `ppyy` and call `execute(install_ipython)`. This takes the first
 eligible path even for `ask=True` and ignores saved interactive answers.
 
+## Nested sections and exports
+
+Nest `@setup_section("Python")` inside `@setup_section("Tools")` to create
+`Tools/Python`. Each section accepts the same availability predicates as
+`@setup`. The resolver evaluates parent conditions before child conditions.
+Section bodies always run during registration, so keep installation work
+inside tasks.
+
+The decorated name receives the return value of the section function. Return
+a task or a namespace of tasks to share prerequisites with later sections.
+
+```python
+from types import SimpleNamespace
+from ppyy import setup, setup_section
+from ppyy.packages import package
+from ppyy.platform import is_ubuntu
+
+
+@setup_section("Basic", enabled=is_ubuntu)
+def basic():
+    return SimpleNamespace(acl=package("setfacl", apt="acl"))
+
+
+@setup_section("SSH")
+def ssh():
+    @setup("Default ACL", need=[basic.acl])
+    def configure_acl():
+        print("Set default ACL")
+```
+
 ## Section toggles
 
-Use the same `section` name to group optional choices.
-Use `@setup("Tools/Python")` and `@setup("Tools/Rust")` to nest sections.
+For example, with **Python** and **Rust** under **Tools**, each section
+has its own toggle.
 Toggling **Tools** affects both branches. Toggling **Python** leaves **Rust**
 unchanged. Each header reflects all selectable items beneath it.
 

@@ -408,8 +408,8 @@ def test_completed_prerequisite_is_visible(terminal):
 def test_item_actions_are_scoped_to_the_saved_row(terminal, tmp_path):
     calls = []
     state = tmp_path / "state.yaml"
-    ppyy.item("Basic", "fd", cargo=lambda: calls.append("fd"))
-    ppyy.item("Basic", "rg", done=True, cargo=lambda: calls.append("rg"))
+    ppyy.item("fd", section="Basic", cargo=lambda: calls.append("fd"))
+    ppyy.item("rg", section="Basic", done=True, cargo=lambda: calls.append("rg"))
     state.write_text("rerun:Basic / rg: Basic / rg.cargo\n")
     terminal.getch.side_effect = [curses.KEY_RIGHT, ord("s"), ord("q")]
     execute_interactively(state_path=state)
@@ -426,7 +426,7 @@ def test_completed_row_preserves_choice_until_needed_again(terminal, tmp_path):
     calls = []
     state = tmp_path / "state.yaml"
 
-    @ppyy.setup("Tools", "tool", action="install", done_when=lambda: done)
+    @ppyy.setup("tool", section="Tools", action="install", done_when=lambda: done)
     def tool():
         calls.append("installed")
 
@@ -555,15 +555,15 @@ def test_declarative_dependencies_are_editable_and_saved(terminal, tmp_path):
     state = tmp_path / "state.yaml"
     calls = []
     manager = ppyy.item(
-        "Tools",
         "manager",
+        section="Tools",
         first=lambda: calls.append("first"),
         second=lambda: calls.append("second"),
     )
 
     @ppyy.setup(
-        "Apps",
         "app",
+        section="Apps",
         action="install",
         need=[manager],
         enabled_all=[lambda: True],
@@ -606,12 +606,16 @@ def test_switching_manager_releases_only_automatic_dependencies(
     def rust():
         calls.append("rust")
 
-    @ppyy.setup("Tools")
+    @ppyy.setup(section="Tools")
     def python():
         calls.append("python")
 
     package(
-        "Apps", "tool", cargo="tool", uv="tool", managers={"cargo": rust, "uv": python}
+        "tool",
+        section="Apps",
+        cargo="tool",
+        uv="tool",
+        managers={"cargo": rust, "uv": python},
     )
     state = tmp_path / "state.yaml"
     terminal.getch.side_effect = [curses.KEY_DOWN] * 4 + [
@@ -680,9 +684,9 @@ def test_optional_file_dependencies(terminal, tmp_path):
     files = Files(tmp_path, tmp_path)
     source = tmp_path / "sample"
     source.write_text("sample")
-    files.directory("Files", "folder")
-    files.copy_sample("Files", source, "folder/sub/file")
-    files.link("Files", source, "folder/sub/link")
+    files.directory("folder", section="Files")
+    files.copy_sample(source, "folder/sub/file", section="Files")
+    files.link(source, "folder/sub/link", section="Files")
     terminal.getch.side_effect = [curses.KEY_DOWN] * 3 + [
         curses.KEY_RIGHT,
         curses.KEY_DOWN,
@@ -701,7 +705,7 @@ def test_completion_after_review_skips_selected_branch(terminal, tmp_path):
     def install():
         pytest.fail("the selected installer is no longer needed")
 
-    @ppyy.setup("Tools", "tool", done_when=lambda: ready, need_first=[install])
+    @ppyy.setup("tool", section="Tools", done_when=lambda: ready, need_first=[install])
     def tool():
         pytest.fail("the task is already complete")
 
@@ -773,23 +777,23 @@ def test_grouped_actions_switch_prerequisites_and_resume(terminal, tmp_path):
     calls = []
     state = tmp_path / "state.yaml"
 
-    @ppyy.setup("Tools", "cargo", action="install")
+    @ppyy.setup("cargo", section="Tools", action="install")
     def cargo():
         calls.append("cargo")
 
-    @ppyy.setup("Tools", "brew", action="install")
+    @ppyy.setup("brew", section="Tools", action="install")
     def brew():
         calls.append("brew")
 
-    @ppyy.setup("Tools", "hyperfine", action="cargo", need=[cargo])
+    @ppyy.setup("hyperfine", section="Tools", action="cargo", need=[cargo])
     def via_cargo():
         calls.append("via cargo")
 
-    @ppyy.setup("Tools", "hyperfine", action="brew", need=[brew])
+    @ppyy.setup("hyperfine", section="Tools", action="brew", need=[brew])
     def via_brew():
         calls.append("via brew")
 
-    @ppyy.setup("Tools", "hyperfine", action="apt", enabled=lambda: False)
+    @ppyy.setup("hyperfine", section="Tools", action="apt", enabled=lambda: False)
     def via_apt():
         pytest.fail()
 
@@ -821,8 +825,8 @@ def test_grouped_action_completion_and_disabled_paths(terminal):
     calls = []
 
     @ppyy.setup(
-        "Tools",
         "app",
+        section="Tools",
         action="disabled",
         disabled=lambda: True,
         done_when=lambda: pytest.fail(),
@@ -830,11 +834,11 @@ def test_grouped_action_completion_and_disabled_paths(terminal):
     def disabled():
         pytest.fail()
 
-    @ppyy.setup("Tools", "app", action="local", done_when=lambda: done)
+    @ppyy.setup("app", section="Tools", action="local", done_when=lambda: done)
     def local():
         calls.append("local")
 
-    @ppyy.setup("Tools", "app", action="unavailable", need=[None])
+    @ppyy.setup("app", section="Tools", action="unavailable", need=[None])
     def unavailable():
         pytest.fail()
 
@@ -855,15 +859,17 @@ def test_grouped_action_as_prerequisite(terminal):
     def prepare():
         calls.append("prepare")
 
-    @ppyy.setup("Tools", "tool", action="first", need=[prepare])
+    @ppyy.setup("tool", section="Tools", action="first", need=[prepare])
     def first():
         pytest.fail()
 
-    @ppyy.setup("Tools", "tool", action="second", done_when=lambda: "prepare" in calls)
+    @ppyy.setup(
+        "tool", section="Tools", action="second", done_when=lambda: "prepare" in calls
+    )
     def second():
         pytest.fail()
 
-    @ppyy.setup("Tools", "app", need=[second])
+    @ppyy.setup("app", section="Tools", need=[second])
     def app():
         calls.append("app")
 
@@ -875,3 +881,36 @@ def test_grouped_action_as_prerequisite(terminal):
     ]
     execute_interactively()
     assert calls == ["prepare", "app"]
+
+
+def test_section_helpers_share_picker_paths_and_requirements(
+    terminal, tmp_path, monkeypatch
+):
+    from ppyy.files import Files
+    from ppyy.packages import package
+
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    files = Files(tmp_path, tmp_path)
+
+    @ppyy.setup_section("Tools")
+    def tools():
+        @ppyy.setup("cargo")
+        def cargo():
+            pytest.fail()
+
+        @ppyy.setup_section("CLI")
+        def cli():
+            package("fd", cargo="fd-find", managers={"cargo": cargo})
+            files.link("source", ".config/link")
+            ppyy.item("extra", install=lambda: pytest.fail())
+
+    state = tmp_path / "state.yaml"
+    terminal.getch.side_effect = [curses.KEY_DOWN] * 3 + [curses.KEY_RIGHT, 27]
+    execute_interactively(state_path=state)
+    assert ppyy.load(state) == {
+        "Tools / cargo": "run",
+        "Tools/CLI / fd": "cargo",
+        "Tools/CLI / .config": "skip",
+        "Tools/CLI / .config/link": "skip",
+        "Tools/CLI / extra": "skip",
+    }

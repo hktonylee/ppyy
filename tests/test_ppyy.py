@@ -578,7 +578,7 @@ def test_setup_direct_execution_with_optional_tasks():
 
 
 def test_unavailable_helper_blocks_dependents():
-    missing = ppyy.item("Tools", "no methods")
+    missing = ppyy.item("no methods", section="Tools")
 
     @ppyy.setup(section="Tools", need=[missing])
     def tool():
@@ -633,13 +633,13 @@ def test_selected_installer_can_finish_its_parent():
 
 def test_ambiguous_action_names():
     with pytest.raises(ValueError, match="reserved"):
-        ppyy.setup("Tools", "app", action="skip")
+        ppyy.setup("app", section="Tools", action="skip")
 
-    @ppyy.setup("Tools", "app", action="install")
+    @ppyy.setup("app", section="Tools", action="install")
     def first():
         pytest.fail()
 
-    @ppyy.setup("Tools", "app", action="install")
+    @ppyy.setup("app", section="Tools", action="install")
     def second():
         pytest.fail()
 
@@ -648,11 +648,11 @@ def test_ambiguous_action_names():
 
 
 def test_mixed_action_and_need_first():
-    @ppyy.setup("Tools", "app", action="install")
+    @ppyy.setup("app", section="Tools", action="install")
     def first():
         pytest.fail()
 
-    @ppyy.setup("Tools", "app", need_first=[first])
+    @ppyy.setup("app", section="Tools", need_first=[first])
     def second():
         pytest.fail()
 
@@ -664,15 +664,15 @@ def test_numbered_grouped_actions_keep_first_position(monkeypatch, capsys):
     monkeypatch.setattr("sys.stdin.isatty", lambda: False)
     calls = []
 
-    @ppyy.setup("Tools", "app", action="link-new")
+    @ppyy.setup("app", section="Tools", action="link-new")
     def new():
         pytest.fail()
 
-    @ppyy.setup("Tools", "other")
+    @ppyy.setup("other", section="Tools")
     def other():
         calls.append("other")
 
-    @ppyy.setup("Tools", "app", action="link-old")
+    @ppyy.setup("app", section="Tools", action="link-old")
     def old():
         calls.append("old")
 
@@ -681,3 +681,90 @@ def test_numbered_grouped_actions_keep_first_position(monkeypatch, capsys):
     assert prompt.call_count == 2
     assert "1. skip\n2. link-new\n3. link-old" in capsys.readouterr().out
     assert calls == ["old", "other"]
+
+
+def test_sections_register_once_and_export_dependencies():
+    from types import SimpleNamespace
+
+    calls = []
+
+    @ppyy.setup_section("Basic")
+    def basic():
+        calls.append("register")
+
+        @ppyy.setup("cargo")
+        def install_cargo():
+            calls.append("cargo")
+
+        return SimpleNamespace(cargo=install_cargo)
+
+    @ppyy.setup_section("Tools")
+    def tools():
+        @ppyy.setup_section(" Extended ")
+        def extended():
+            @ppyy.setup("fd", need=[basic.cargo])
+            def install_fd():
+                calls.append("fd")
+
+            return install_fd
+
+        @ppyy.setup()
+        def sibling():
+            pytest.fail()
+
+        return extended
+
+    assert calls == ["register"]
+    assert [ppyy._key(task) for task in ppyy._setups] == [
+        "Basic / cargo",
+        "Tools/Extended / fd",
+        "Tools / sibling",
+    ]
+    execute(tools)
+    assert calls == ["register", "cargo", "fd"]
+
+
+def test_nested_section_conditions_are_checked_at_planning_time():
+    enabled = False
+    blocked = False
+    calls = []
+
+    @ppyy.setup_section("A", enabled=lambda: enabled)
+    def outer():
+        @ppyy.setup_section("B", disabled_any=[lambda: blocked])
+        def inner():
+            @ppyy.setup("go", enabled_all=[lambda: True])
+            def go():
+                calls.append("go")
+
+            return go
+
+        return inner
+
+    with pytest.raises(ValueError, match="No eligible path"):
+        execute(outer)
+    enabled = blocked = True
+    with pytest.raises(ValueError, match="No eligible path"):
+        execute(outer)
+    blocked = False
+    execute(outer)
+    assert calls == ["go"]
+
+
+def test_section_stack_restored_after_exception():
+    with pytest.raises(ValueError, match="empty"):
+        ppyy.setup_section(" ")(lambda: None)
+
+    @ppyy.setup_section("Outer")
+    def outer():
+        with pytest.raises(RuntimeError, match="registration"):
+
+            @ppyy.setup_section("Inner")
+            def inner():
+                raise RuntimeError("registration")
+
+        return ppyy.item("tool", install=lambda: None)
+
+    assert ppyy._key(outer) == "Outer / tool"
+    with pytest.raises(ValueError, match="require a section"):
+        ppyy.setup("outside")

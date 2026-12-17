@@ -48,9 +48,9 @@ def action_task(key: str, name: str, action: Action) -> "ppyy.Task":
 
 
 def item(
-    section: str,
     label: str,
     *,
+    section: Optional[str] = None,
     done: Optional[Union[bool, "ppyy.Predicate"]] = None,
     need: Sequence[Optional["ppyy.Task"]] = (),
     action_needs: Optional[Mapping[str, "ppyy.Task"]] = None,
@@ -59,16 +59,18 @@ def item(
     """Register zero-argument actions in preference order, with skip first."""
     if not actions:
         return None
+    section = ppyy._section_path(section)
     options = []
     for name, action in actions.items():
         option = action_task(f"{section} / {label}", name, action)
         if action_needs and name in action_needs:
-            ppyy.setup(need=[action_needs[name]])(option)
+            # Manager prerequisites belong to the action, not a separate picker row.
+            ppyy._setups[option] = ppyy._Setup(need=(action_needs[name],))
         options.append(option)
 
     return ppyy.setup(
-        section,
         label,
+        section=section,
         need=need,
         need_first=options,
         done_when=done if callable(done) or done is None else lambda: bool(done),

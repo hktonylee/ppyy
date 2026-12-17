@@ -14,10 +14,10 @@ def test_item_restores_script_keys(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr("sys.stdin.isatty", lambda: False)
     monkeypatch.setattr("builtins.input", lambda prompt: "y")
     calls = []
-    item("Empty", "empty")
-    item("Tools/Python", "tool", done=False, uv=lambda: calls.append("uv"))
-    files.file_item("Config", ".rc", copy=lambda: pytest.fail())
-    item("Tools", "installed", done=True, install=lambda: pytest.fail())
+    item("empty", section="Empty")
+    item("tool", section="Tools/Python", done=False, uv=lambda: calls.append("uv"))
+    files.file_item(".rc", section="Config", copy=lambda: pytest.fail())
+    item("installed", section="Tools", done=True, install=lambda: pytest.fail())
     state = tmp_path / "state"
     saved = {
         "__main__.Tools/Python / tool": "__main__.Tools/Python / tool.uv",
@@ -107,8 +107,8 @@ def test_package_priority_and_commands(monkeypatch):
     monkeypatch.setattr(platform, "is_macos", lambda: True)
     monkeypatch.setattr(platform, "is_ubuntu", lambda: False)
     packages.package(
-        "CLI",
         "tool,alias",
+        section="CLI",
         brew="tool",
         cargo="tool",
         apt="tool",
@@ -118,6 +118,7 @@ def test_package_priority_and_commands(monkeypatch):
         npm=Mock(),
     )
     options = register.call_args[1]
+    assert options.pop("section") == "CLI"
     assert options.pop("done")
     assert list(options) == [
         "need",
@@ -140,8 +141,9 @@ def test_package_priority_and_commands(monkeypatch):
         run.assert_called_with(args, check=True)
     monkeypatch.setattr(platform, "is_macos", lambda: False)
     monkeypatch.setattr(platform, "is_ubuntu", lambda: True)
-    packages.package("CLI", "tool", brew="tool", apt="tool", cask="app")
+    packages.package("tool", section="CLI", brew="tool", apt="tool", cask="app")
     options = register.call_args[1]
+    assert options.pop("section") == "CLI"
     assert not options["done"]
     assert list(options) == ["done", "need", "action_needs", "apt"]
     options["apt"]()
@@ -154,7 +156,7 @@ def test_package_priority_and_commands(monkeypatch):
 def catalog(tmp_path, monkeypatch):
     actions = {}
 
-    def capture(section, label, **options):
+    def capture(label, *, section, **options):
         actions[label] = options
 
     monkeypatch.setattr(files, "item", capture)
@@ -166,11 +168,11 @@ def catalog(tmp_path, monkeypatch):
 def test_directories_and_links(catalog):
     plan, actions, source = catalog
     root = source.parent
-    plan.directory("Config", "dir", 0o700)
-    plan.directory("Config", "dir/child")
-    plan.link("Config", source, "dir/link")
-    plan.hardlink("Config", "source", "hard")
-    plan.directory("Config", "source")
+    plan.directory("dir", 0o700, section="Config")
+    plan.directory("dir/child", section="Config")
+    plan.link(source, "dir/link", section="Config")
+    plan.hardlink("source", "hard", section="Config")
+    plan.directory("source", section="Config")
     assert set(actions) == {"dir", "dir/child", "dir/link", "hard"}
     actions["dir/child"]["mkdir"]()
     actions["dir/link"]["link"]()
@@ -182,12 +184,12 @@ def test_directories_and_links(catalog):
         actions["hard"]["hardlink"]()
     assert (root / "dir/link").is_symlink()
     assert (root / "hard").samefile(source)
-    plan.link("Config", source, "dir/link")
-    plan.hardlink("Config", source, "hard")
+    plan.link(source, "dir/link", section="Config")
+    plan.hardlink(source, "hard", section="Config")
     assert actions["dir/link"]["done"]() and actions["hard"]["done"]()
     (root / "wrong").symlink_to("missing")
-    plan.link("Config", source, "wrong")
-    plan.hardlink("Config", source, "dir")
+    plan.link(source, "wrong", section="Config")
+    plan.hardlink(source, "dir", section="Config")
     assert "wrong" not in actions and actions["dir"]["done"] is False
 
 
@@ -197,7 +199,7 @@ def test_symlink_completion_is_live(tmp_path, monkeypatch, directory):
     source = tmp_path / "source"
     source.mkdir() if directory else source.touch()
     target = tmp_path / "link"
-    files.Files(tmp_path, tmp_path).link("Config", source, "link")
+    files.Files(tmp_path, tmp_path).link(source, "link", section="Config")
     task = next(task for task, spec in ppyy._setups.items() if spec.optional)
     (done,) = ppyy._setups[task].done_when
     assert not done()
@@ -214,7 +216,7 @@ def test_link_conflicts_and_rollback(catalog):
     plan, actions, source = catalog
     target = source.parent / "target"
     target.write_text("original")
-    plan.link("Config", source, "target")
+    plan.link(source, "target", section="Config")
     with pytest.raises(FileNotFoundError):
         files.replace_link(source.parent / "missing", target)
     assert target.read_text() == "original"
@@ -225,7 +227,7 @@ def test_link_conflicts_and_rollback(catalog):
         files.replace_link(source, target)
     target.unlink()
     target.mkdir()
-    plan.link("Config", source, "target")
+    plan.link(source, "target", section="Config")
     with pytest.raises(FileNotFoundError):
         files.replace_empty_dir(source.parent / "missing", target)
     assert target.is_dir()
@@ -236,7 +238,7 @@ def test_link_conflicts_and_rollback(catalog):
 def test_copy_sample(catalog, monkeypatch):
     plan, actions, source = catalog
     target = source.parent / "dir/config"
-    plan.copy_sample("Config", source, "dir/config", private=True)
+    plan.copy_sample(source, "dir/config", section="Config", private=True)
     copy = actions["dir/config"]["copy"]
     copy()
     assert not target.exists()
@@ -244,7 +246,7 @@ def test_copy_sample(catalog, monkeypatch):
     copy()
     assert target.stat().st_mode & 0o777 == 0o600
     assert target.read_text() == "sample"
-    plan.copy_sample("Config", source, "dir/config")
+    plan.copy_sample(source, "dir/config", section="Config")
     options = actions["dir/config"]
     assert options["done"]
     options["append"]()
@@ -259,7 +261,7 @@ def test_copy_sample(catalog, monkeypatch):
     target.unlink()
     target.symlink_to(source)
     actions.clear()
-    plan.copy_sample("Config", source, "dir/config")
+    plan.copy_sample(source, "dir/config", section="Config")
     assert not actions
 
 
@@ -287,12 +289,12 @@ def test_link_choices_switch_only_known_links(catalog):
     target = source.parent / "config"
     other = source.parent / "other"
     choices = {"new": source, "old": "other"}
-    plan.link("Tools", dst="config", choices=choices)
+    plan.link(section="Tools", dst="config", choices=choices)
     assert not actions["config"]["done"]()
     actions["config"]["new"]()
     assert target.samefile(source)
 
-    plan.link("Tools", dst="config", choices=choices)
+    plan.link(section="Tools", dst="config", choices=choices)
     options = actions["config"]
     assert options["done"]()
     options["new"]()
@@ -308,11 +310,11 @@ def test_link_choices_switch_only_known_links(catalog):
     actions.clear()
     target.unlink()
     target.symlink_to("unknown")
-    plan.link("Tools", dst="config", choices=choices)
+    plan.link(section="Tools", dst="config", choices=choices)
     assert not actions and target.is_symlink()
     target.unlink()
     target.mkdir()
-    plan.link("Tools", dst="config", choices=choices)
+    plan.link(section="Tools", dst="config", choices=choices)
     assert not actions and target.is_dir()
 
 
@@ -320,7 +322,7 @@ def test_link_choices_backup(catalog):
     plan, actions, source = catalog
     target = source.parent / "config"
     target.write_text("local")
-    plan.link("Tools", dst="config", choices={"new": source, "old": "other"})
+    plan.link(section="Tools", dst="config", choices={"new": source, "old": "other"})
     assert not actions["config"]["done"]()
     actions["config"]["backup_new"]()
     assert target.samefile(source)
@@ -333,17 +335,17 @@ def test_copy_choices(catalog):
     other = source.parent / "other"
     other.write_text("full")
     choices = {"minimal": "source", "full": other}
-    plan.copy_sample("Tools", dst="dir/config", choices=choices, private=True)
+    plan.copy_sample(section="Tools", dst="dir/config", choices=choices, private=True)
     assert not actions["dir/config"]["done"]
     actions["dir"]["mkdir"]()
     actions["dir/config"]["minimal"]()
     assert target.read_bytes() == source.read_bytes()
     assert target.stat().st_mode & 0o777 == 0o600
 
-    plan.copy_sample("Tools", dst="dir/config", choices=choices)
+    plan.copy_sample(section="Tools", dst="dir/config", choices=choices)
     assert actions["dir/config"]["done"]
     target.write_text("local")
-    plan.copy_sample("Tools", dst="dir/config", choices=choices)
+    plan.copy_sample(section="Tools", dst="dir/config", choices=choices)
     assert not actions["dir/config"]["done"]
     other.unlink()
     with pytest.raises(FileNotFoundError):
@@ -362,13 +364,13 @@ def test_invalid_file_choices(catalog):
     plan, actions, source = catalog
     for method in (plan.link, plan.copy_sample):
         with pytest.raises(ValueError):
-            method("Tools", dst="config")
+            method(section="Tools", dst="config")
         with pytest.raises(ValueError):
-            method("Tools", src=source, dst="config", choices={"a": source})
+            method(section="Tools", src=source, dst="config", choices={"a": source})
         with pytest.raises(ValueError):
-            method("Tools", dst="config", choices={})
+            method(section="Tools", dst="config", choices={})
         with pytest.raises(ValueError):
-            method("Tools", dst="config", choices={"skip": source})
+            method(section="Tools", dst="config", choices={"skip": source})
     with pytest.raises(ValueError):
-        plan.link("Tools", dst="config", hard=True, choices={"a": source})
+        plan.link(section="Tools", dst="config", hard=True, choices={"a": source})
     assert not actions

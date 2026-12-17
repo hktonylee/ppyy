@@ -14,16 +14,16 @@ _Path = Union[str, Path]
 
 
 def file_item(
-    section: str,
     label: str,
     *,
+    section: Optional[str] = None,
     done: Optional[Union[bool, Predicate]] = None,
     need: Sequence[Optional[Task]] = (),
     **actions: Action,
 ) -> Optional[Task]:
     return item(
-        section,
         label,
+        section=section,
         done=done,
         need=need,
         action_needs=None,
@@ -132,7 +132,9 @@ class Files:
         parent = self.directories.get(target.parent)
         return [parent] if parent else []
 
-    def directory(self, section: str, path: _Path, mode: int = 0o755) -> Optional[Task]:
+    def directory(
+        self, path: _Path, mode: int = 0o755, *, section: Optional[str] = None
+    ) -> Optional[Task]:
         target = self.home / path
         if (
             target != self.home
@@ -140,8 +142,8 @@ class Files:
             and (not target.exists() or target.is_dir())
         ):
             self.directories[target] = file_item(
-                section,
                 str(path),
+                section=section,
                 done=target.is_dir(),
                 need=self._parent(target),
                 mkdir=partial(self._make_directory, target, mode),
@@ -154,8 +156,10 @@ class Files:
             return
         target.mkdir(mode=mode, parents=True, exist_ok=True)
 
-    def hardlink(self, section: str, src: _Path, dst: _Path) -> None:
-        self.link(section, src, dst, hard=True)
+    def hardlink(
+        self, src: _Path, dst: _Path, *, section: Optional[str] = None
+    ) -> None:
+        self.link(src, dst, section=section, hard=True)
 
     def _sources(
         self,
@@ -186,10 +190,10 @@ class Files:
 
     def link(
         self,
-        section: str,
         src: Optional[_Path] = None,
         dst: Optional[_Path] = None,
         *,
+        section: Optional[str] = None,
         hard: bool = False,
         choices: Optional[Mapping[str, _Path]] = None,
     ) -> None:
@@ -222,7 +226,7 @@ class Files:
             }
         elif current is not None or not target.exists():
             if current is None:
-                self.directory(section, path.parent)
+                self.directory(path.parent, section=section)
             actions = {
                 name: partial(link_to, source, target, hard)
                 for name, source in sources.items()
@@ -246,8 +250,8 @@ class Files:
         else:
             return
         file_item(
-            section,
             str(path),
+            section=section,
             done=lambda: linked_source() is not None,
             need=self._parent(target),
             **actions,
@@ -255,11 +259,11 @@ class Files:
 
     def copy_sample(
         self,
-        section: str,
         src: Optional[_Path] = None,
         dst: Optional[_Path] = None,
         private: bool = False,
         *,
+        section: Optional[str] = None,
         choices: Optional[Mapping[str, _Path]] = None,
     ) -> None:
         """Offer a sample file or a choice of named samples."""
@@ -278,12 +282,16 @@ class Files:
                 output.write(data)
 
         if not target.exists():
-            self.directory(section, path.parent)
+            self.directory(path.parent, section=section)
             copies = {
                 name: partial(write, source, "xb") for name, source in sources.items()
             }
             file_item(
-                section, str(path), done=False, need=self._parent(target), **copies
+                str(path),
+                section=section,
+                done=False,
+                need=self._parent(target),
+                **copies,
             )
             return
 
@@ -299,7 +307,7 @@ class Files:
                 "backup_" + name: partial(replace, source)
                 for name, source in sources.items()
             }
-            file_item(section, str(path), done=done, need=(), **replacements)
+            file_item(str(path), section=section, done=done, need=(), **replacements)
             return
 
         source = sources["copy"]
@@ -310,8 +318,8 @@ class Files:
                 result.check_returncode()
 
         file_item(
-            section,
             str(path),
+            section=section,
             done=source.read_bytes() == target.read_bytes(),
             diff=diff,
             replace=partial(write, source, "wb"),

@@ -8,9 +8,9 @@ from ._items import Action
 
 
 def package(
-    section: str,
     binary: str,
     *,
+    section: Optional[str] = None,
     apt: Optional[str] = None,
     brew: Optional[str] = None,
     cargo: Optional[str] = None,
@@ -37,8 +37,8 @@ def package(
     if cask and platform.is_macos():
         methods["cask"] = command("brew", "install", "--no-ask", "--cask", "--", cask)
     return item(
-        section,
         binary,
+        section=section,
         done=installed,
         need=need,
         action_needs=managers,

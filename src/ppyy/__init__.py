@@ -18,6 +18,7 @@ from typing import (
     Sequence,
     Set,
     Tuple,
+    TypeVar,
     Union,
 )
 
@@ -34,6 +35,7 @@ __all__ = [
     "predicate",
     "run",
     "setup",
+    "setup_section",
 ]
 
 Predicate = Callable[[], bool]
@@ -83,10 +85,73 @@ def predicate(check: Predicate) -> Predicate:
     return check
 
 
+_Exports = TypeVar("_Exports")
+_sections: List[Tuple[str, Predicate]] = []
+
+
+def _section_path(name: Optional[str]) -> Optional[str]:
+    if name is None:
+        return _sections[-1][0] if _sections else None
+    parts = [part.strip() for part in name.split("/")]
+    if not all(parts):
+        raise ValueError("Section names cannot be empty")
+    return "/".join(parts)
+
+
+def _availability(
+    enabled: Optional[Predicate] = None,
+    disabled: Optional[Predicate] = None,
+    enabled_any: Sequence[Predicate] = (),
+    enabled_all: Sequence[Predicate] = (),
+    disabled_any: Sequence[Predicate] = (),
+    disabled_all: Sequence[Predicate] = (),
+) -> Predicate:
+    def matches() -> bool:
+        return (
+            (disabled is None or not disabled())
+            and not any(check() for check in disabled_any)
+            and not (disabled_all and all(check() for check in disabled_all))
+            and (enabled is None or enabled())
+            and (not enabled_any or any(check() for check in enabled_any))
+            and all(check() for check in enabled_all)
+        )
+
+    return matches
+
+
+def setup_section(
+    name: str,
+    *,
+    enabled: Optional[Predicate] = None,
+    disabled: Optional[Predicate] = None,
+    enabled_any: Sequence[Predicate] = (),
+    enabled_all: Sequence[Predicate] = (),
+    disabled_any: Sequence[Predicate] = (),
+    disabled_all: Sequence[Predicate] = (),
+) -> Callable[[Callable[[], _Exports]], _Exports]:
+    """Register a section immediately and expose the values its function returns."""
+    matches = _availability(
+        enabled, disabled, enabled_any, enabled_all, disabled_any, disabled_all
+    )
+
+    def register(declare: Callable[[], _Exports]) -> _Exports:
+        path = _section_path(name)
+        assert path is not None
+        if _sections:
+            path = f"{_sections[-1][0]}/{path}"
+        _sections.append((path, matches))
+        try:
+            return declare()
+        finally:
+            _sections.pop()
+
+    return register
+
+
 def setup(
-    section: Optional[str] = None,
     label: Optional[str] = None,
     *,
+    section: Optional[str] = None,
     need: Sequence[Optional[Task]] = (),
     need_first: Optional[Sequence[Task]] = None,
     ask: bool = False,
@@ -102,11 +167,7 @@ def setup(
     """Declare prerequisites, conditions, completion and picker choices together."""
     if need_first is not None and not need_first:
         raise ValueError("need_first requires at least one task")
-    if section:
-        parts = [part.strip() for part in section.split("/")]
-        if not all(parts):
-            raise ValueError("Section names cannot be empty")
-        section = "/".join(parts)
+    section = _section_path(section)
     if (label or action) and not section:
         raise ValueError("Picker labels and actions require a section")
     if action == "skip":
@@ -116,22 +177,15 @@ def setup(
 
     # A helper can return None when it cannot offer the required operation.
     required = tuple(dep for dep in need if dep is not None)
-    available = len(required) == len(need)
-
-    def matches() -> bool:
-        return (
-            available
-            and (disabled is None or not disabled())
-            and not any(check() for check in disabled_any)
-            and not (disabled_all and all(check() for check in disabled_all))
-            and (enabled is None or enabled())
-            and (not enabled_any or any(check() for check in enabled_any))
-            and all(check() for check in enabled_all)
-        )
+    matches = _availability(
+        enabled, disabled, enabled_any, enabled_all, disabled_any, disabled_all
+    )
+    conditions = [check for _, check in _sections]
+    conditions.append(matches if len(required) == len(need) else lambda: False)
 
     def register(fn: Task) -> Task:
         spec = _setups.setdefault(fn, _Setup())
-        spec.conditions.append(matches)
+        spec.conditions.extend(conditions)
         spec.need += required
         if done_when is not None:
             spec.done_when.append(done_when)
