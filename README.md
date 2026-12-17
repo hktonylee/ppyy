@@ -255,7 +255,7 @@ or output uses numbered prompts instead, where an empty answer cancels.
 
 Press **/** to search item and section names as you type. Each word matches
 letters in order, ignoring case. Words can appear in any order, so `hpf ext`
-finds **hyperfine** under **Extended**. Use ↑/↓ to cycle matches.
+finds **hyperfine** under **Extra**. Use ↑/↓ to cycle matches.
 **Enter** accepts the highlighted row without running anything. **Esc**
 returns to your original position.
 

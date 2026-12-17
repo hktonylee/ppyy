@@ -700,8 +700,8 @@ def test_sections_register_once_and_export_dependencies():
 
     @ppyy.setup_section("Tools")
     def tools():
-        @ppyy.setup_section(" Extended ")
-        def extended():
+        @ppyy.setup_section(" Extra ")
+        def extra():
             @ppyy.setup("fd", need=[basic.cargo])
             def install_fd():
                 calls.append("fd")
@@ -712,12 +712,12 @@ def test_sections_register_once_and_export_dependencies():
         def sibling():
             pytest.fail()
 
-        return extended
+        return extra
 
     assert calls == ["register"]
     assert [ppyy._key(task) for task in ppyy._setups] == [
         "Basic / cargo",
-        "Tools/Extended / fd",
+        "Tools/Extra / fd",
         "Tools / sibling",
     ]
     execute(tools)

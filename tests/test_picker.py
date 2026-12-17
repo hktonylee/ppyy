@@ -725,7 +725,7 @@ def test_search_jumps_to_nested_item_without_running(terminal):
     rows = [
         Row("Basic", ("off", "on"), header=True),
         Row("  hyperfine"),
-        Row("  Extended", header=True),
+        Row("  Extra", header=True),
         Row("    hyperfine", ("skip", "cargo")),
         Row("Other", header=True),
         Row("  hyperfine"),
