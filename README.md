@@ -126,6 +126,10 @@ execute_interactively()
   Links and copies select missing directory tasks. Switching off a directory
   deselects its pending children. A conflicting regular file can be backed up as `.bak` before
   linking. Existing samples offer diff, replace, append, edit and patch.
+- On WSL, `files.windows_link(src, dst, show=print)` offers a **show** action.
+  It passes the PowerShell command to the callback for display. Use a trusted
+  destination such as `r"$env:USERPROFILE\.wezterm.lua"`. The helper checks
+  the existing link and leaves creation to the user.
 - `append_once` and `inject` edit files immediately. Wrap them in a callable
   when offering them as picker actions.
 

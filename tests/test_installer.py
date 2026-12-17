@@ -422,3 +422,61 @@ def test_invalid_file_choices(catalog):
     with pytest.raises(ValueError):
         plan.link(section="Tools", dst="config", hard=True, choices={"a": source})
     assert not actions
+
+
+def test_windows_link_status(tmp_path, monkeypatch):
+    source = tmp_path / "config"
+    convert = Mock(return_value=Mock(stdout="C:/user's home/config\n"))
+    check = Mock()
+    monkeypatch.setattr(files, "run", convert)
+    monkeypatch.setattr(files, "run_powershell", check)
+    assert not files._windows_link_done(source, "dst")
+    convert.assert_not_called()
+    source.touch()
+    assert files._windows_link_done(source, "dst")
+    convert.assert_called_once_with(
+        "wslpath", "-w", source, text=True, capture_output=True
+    )
+    script = check.call_args[0][0]
+    assert 'Get-Item -LiteralPath "dst"' in script
+    assert "SymbolicLink" in script
+    assert "'C:/user''s home/config'" in script
+    assert check.call_args[1] == {"capture_output": True, "timeout": 5}
+    check.side_effect = subprocess.CalledProcessError(1, "powershell.exe")
+    assert not files._windows_link_done(source, "dst")
+    check.side_effect = FileNotFoundError("powershell.exe")
+    with pytest.raises(FileNotFoundError):
+        files._windows_link_done(source, "dst")
+    check.side_effect = subprocess.TimeoutExpired("powershell.exe", 5)
+    with pytest.raises(subprocess.TimeoutExpired):
+        files._windows_link_done(source, "dst")
+    convert.side_effect = subprocess.CalledProcessError(1, "wslpath")
+    with pytest.raises(subprocess.CalledProcessError):
+        files._windows_link_done(source, "dst")
+
+
+def test_windows_link_preview(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(ppyy, "_setups", {})
+    monkeypatch.setattr("platform.release", lambda: "Linux")
+    convert = Mock(return_value=Mock(stdout="C:/user's home/config\n"))
+    monkeypatch.setattr(files, "run", convert)
+    show = Mock()
+    assert files.windows_link == files._files.windows_link
+    files.Files(tmp_path, tmp_path).windows_link(
+        "config", r"$env:USERPROFILE\config", section="Tools", show=show
+    )
+    (task,) = ppyy._setups
+    eligible, _ = ppyy._eligibility()
+    assert not eligible(task)
+    monkeypatch.setattr("platform.release", lambda: "microsoft")
+    eligible, _ = ppyy._eligibility()
+    assert eligible(task)
+    show.assert_not_called()
+    task()
+    convert.assert_called_once_with(
+        "wslpath", "-w", tmp_path / "config", text=True, capture_output=True
+    )
+    show.assert_called_once_with(
+        r"""New-Item -ItemType SymbolicLink -Path "$env:USERPROFILE\config" -Value 'C:/user''s home/config'"""
+    )
+    assert capsys.readouterr().out == ""

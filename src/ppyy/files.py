@@ -5,10 +5,11 @@ import subprocess
 import tempfile
 from functools import partial
 from pathlib import Path
-from typing import Dict, Mapping, Optional, Sequence, Tuple, Union
+from typing import Callable, Dict, Mapping, Optional, Sequence, Tuple, Union
 
-from . import Predicate, Task, command, item
+from . import Predicate, Task, command, item, run, run_powershell, setup
 from ._items import Action
+from .platform import is_wsl
 
 _Path = Union[str, Path]
 
@@ -120,6 +121,30 @@ def inject(path: Path, marker: str, text: str, before: bool = False) -> None:
     path.write_text("".join(lines))
 
 
+def _windows_path(source: Path) -> str:
+    path: str = run(
+        "wslpath", "-w", source, text=True, capture_output=True
+    ).stdout.strip()
+    return path.replace("'", "''")
+
+
+def _windows_link_done(source: Path, dst: str) -> bool:
+    if not source.is_file():
+        return False
+    path = _windows_path(source)
+    try:
+        run_powershell(
+            f'$link = Get-Item -LiteralPath "{dst}" -Force -ErrorAction Stop; '
+            f"if ($link.LinkType -ne 'SymbolicLink' -or $link.Target -notcontains '{path}') "
+            "{ exit 1 }",
+            capture_output=True,
+            timeout=5,
+        )
+    except subprocess.CalledProcessError:
+        return False
+    return True
+
+
 class Files:
     """Register file choices relative to a source directory and target home."""
 
@@ -155,6 +180,28 @@ class Files:
         if target.parent in self.directories and not parent_ready(target):
             return
         target.mkdir(mode=mode, parents=True, exist_ok=True)
+
+    def windows_link(
+        self,
+        src: _Path,
+        dst: str,
+        *,
+        show: Callable[[str], None],
+        section: Optional[str] = None,
+    ) -> None:
+        """Offer a WSL-only preview. dst is a trusted PowerShell path expression."""
+        source = self.root / src
+
+        @setup(
+            "Windows symlink",
+            section=section,
+            action="show",
+            enabled=is_wsl,
+            done_when=lambda: _windows_link_done(source, dst),
+        )
+        def preview() -> None:
+            path = _windows_path(source)
+            show(f"""New-Item -ItemType SymbolicLink -Path "{dst}" -Value '{path}'""")
 
     def hardlink(
         self, src: _Path, dst: _Path, *, section: Optional[str] = None
@@ -332,5 +379,6 @@ class Files:
 _files = Files(Path("."), Path.home())
 directory = _files.directory
 link = _files.link
+windows_link = _files.windows_link
 hardlink = _files.hardlink
 copy_sample = _files.copy_sample
