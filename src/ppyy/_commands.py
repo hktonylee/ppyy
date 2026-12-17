@@ -1,12 +1,18 @@
 """Immediate and deferred subprocess commands."""
 
 import os
+import shutil
 import subprocess
 import sys
 from functools import partial
 from typing import Any, Callable, List, Optional, Union
 
 _Arg = Union[str, bytes, "os.PathLike[str]", "os.PathLike[bytes]"]
+
+
+def is_command_existed(name: str) -> Callable[[], bool]:
+    """Return a predicate that checks the current PATH for an executable."""
+    return lambda: shutil.which(name) is not None
 
 
 def run(*args: _Arg, **kwargs: Any) -> "subprocess.CompletedProcess[Any]":

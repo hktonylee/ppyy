@@ -56,8 +56,8 @@ prompts, replace `pp.execute_interactively()` with `pp.execute(tools)`.
 
 ## Build your installer
 
-- Pass `done_when=lambda: shutil.which("uv") is not None` to skip an
-  installed tool. Import `shutil` first.
+- Pass `done_when=pp.is_command_existed("uv")` to skip installation when
+  `uv` is already on `PATH`.
 - Use `pp.run("uv", "tool", "install", "ipython")` inside a task to run a
   command. Use `pp.command(...)` to defer it until selected.
 - Give multiple tasks the same section and label with different `action`

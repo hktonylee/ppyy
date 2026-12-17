@@ -23,7 +23,6 @@ section and label pairs so saved choices survive changes to the menu.
 
 ```python
 from pathlib import Path
-from shutil import which
 
 import ppyy as pp
 
@@ -51,7 +50,7 @@ def tools():
     def python():
         pp.item(
             "uv",
-            done=lambda: which("uv") is not None,
+            done=pp.is_command_existed("uv"),
             pipx=pp.command("pipx", "install", "uv"),
         )
         pp.package("ipython", uv=...)
