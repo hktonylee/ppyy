@@ -1,11 +1,13 @@
 """Declare package managers and per-package installation choices."""
 
 import shutil
+import subprocess
 from dataclasses import dataclass
 from functools import partial
 from typing import Callable, Dict, List, Optional, Sequence, Tuple, TypeVar
 
 from . import _setup
+from ._commands import run
 from ._setup import Action, Predicate, Task, _Action, _Setup
 
 _Installer = TypeVar("_Installer", bound=Callable[..., object])
@@ -22,6 +24,14 @@ class _Manager:
 
 
 _managers: Dict[str, _Manager] = {}
+
+
+def brew_cask_installed(name: str) -> bool:
+    """Check for an exact cask name in Homebrew's installed inventory."""
+    if not shutil.which("brew"):
+        return False
+    result = run("brew", "list", "--cask", "-1", stdout=subprocess.PIPE, text=True)
+    return name in result.stdout.splitlines()
 
 
 def package_manager(
