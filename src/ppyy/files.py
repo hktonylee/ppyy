@@ -314,8 +314,9 @@ class _Files:
         *,
         section: Optional[str] = None,
         choices: Optional[Mapping[str, _Path]] = None,
+        need: Sequence[Optional[Task]] = (),
     ) -> None:
-        """Offer a sample file or a choice of named samples."""
+        """Offer sample files. Extra prerequisites apply only to initial copies."""
         path, sources = self._sources(src, dst, choices, "copy")
         target = self.home / path
         if target.is_symlink() or target.is_dir():
@@ -339,7 +340,7 @@ class _Files:
                 str(path),
                 section=section,
                 done=False,
-                need=self._parent(target),
+                need=[*self._parent(target), *need],
                 **copies,
             )
             return

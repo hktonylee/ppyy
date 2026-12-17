@@ -128,7 +128,9 @@ pp.execute_interactively()
   Sources resolve under `root` and destinations under `home`. Defaults are
   the working directory and the user's home directory. Configuration is
   shared across the module. Calling it again resets directory dependencies.
-  Links and copies select missing directory tasks. Switching off a directory
+  Links and copies select missing directory tasks. Pass `need=[task]` to
+  `pp.files.copy_sample` for additional prerequisites on the initial copy.
+  Switching off a directory
   deselects its pending children. A conflicting regular file can be backed up as `.bak` before
   linking. Existing samples offer diff, replace, append, edit and patch.
 - On WSL, `pp.files.windows_link(src, dst)` offers a **show** action.

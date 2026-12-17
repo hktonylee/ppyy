@@ -306,6 +306,20 @@ def test_link_conflicts_and_rollback(catalog):
     assert target.is_symlink()
 
 
+def test_initial_copy_needs_parent_and_extra_task(tmp_path, monkeypatch):
+    monkeypatch.setattr(ppyy, "_setups", {})
+    files.configure(root=tmp_path, home=tmp_path)
+    (tmp_path / "sample").write_text("sample")
+    backup = files.directory("backup", section="Config")
+    parent = files.directory("dir", section="Config")
+    files.copy_sample("sample", "dir/config", section="Config", need=[backup])
+    task = next(t for t in ppyy._setups if t.__name__ == "dir/config")
+    assert ppyy._setups[task].need == (parent, backup)
+    ppyy.execute(task)
+    assert (tmp_path / "backup").is_dir()
+    assert (tmp_path / "dir/config").read_text() == "sample"
+
+
 def test_copy_sample(catalog, monkeypatch):
     plan, actions, source = catalog
     target = source.parent / "dir/config"
