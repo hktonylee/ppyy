@@ -713,3 +713,50 @@ def test_completion_after_review_skips_selected_branch(terminal, tmp_path):
     terminal.getch.side_effect = keys()
     execute_interactively(state_path=state)
     assert ppyy.load(state) == {"Tools / tool": ppyy._key(install)}
+
+
+def test_search_jumps_to_nested_item_without_running(terminal):
+    rows = [
+        Row("Basic", ("off", "on"), header=True),
+        Row("  hyperfine"),
+        Row("  Extended", header=True),
+        Row("    hyperfine", ("skip", "cargo")),
+        Row("Other", header=True),
+        Row("  hyperfine"),
+    ]
+    terminal.getmaxyx.return_value = (3, 80)
+    terminal.getch.side_effect = [ord("/"), curses.KEY_RIGHT, ord("q")]
+    terminal.get_wch.side_effect = list("HPF  ext bas\n")
+    change = Mock()
+    assert not pick(terminal, lambda: rows, change, Mock())
+    change.assert_called_once_with(3, 1)
+    lines = [call[0][2] for call in terminal.addstr.call_args_list]
+    assert any(line.startswith("/HPF  ext bas   1/1") for line in lines)
+    assert lines[-2].split()[:2] == [">", "hyperfine"]
+
+
+def test_search_ranking_and_wraparound(terminal):
+    rows = [Row(name) for name in ("forked", "lfd", "fdtool", "fd")]
+    terminal.getch.side_effect = [ord("/"), ord("q")]
+    terminal.get_wch.side_effect = [*list("fd"), curses.KEY_UP, curses.KEY_DOWN, "\r"]
+    assert not pick(terminal, lambda: rows, Mock(), Mock())
+    active = [
+        call[0][2].split()[1]
+        for call in terminal.addstr.call_args_list
+        if call[0][2].startswith(">")
+    ]
+    assert active[-4:] == ["fd", "forked", "fd", "fd"]
+
+
+def test_search_no_match_backspace_and_cancel(terminal):
+    rows = [Row(name) for name in ("first", "second", "third", "sql")]
+    terminal.getmaxyx.return_value = (3, 80)
+    terminal.getch.side_effect = [ord("/"), ord("q")]
+    terminal.get_wch.side_effect = [*"sqlx", "\n", curses.KEY_BACKSPACE, "\x1b"]
+    save = Mock()
+    assert not pick(terminal, lambda: rows, Mock(), save)
+    save.assert_not_called()
+    lines = [call[0][2] for call in terminal.addstr.call_args_list]
+    assert any(line.startswith("/sqlx   No match") for line in lines)
+    assert lines[-4].startswith("/sql   1/1")
+    assert lines[-3:] == lines[:3]

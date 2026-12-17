@@ -16,7 +16,12 @@ class Row:
 
 
 def _draw(
-    screen: "curses.window", rows: List[Row], cursor: int, top: int, saved: bool
+    screen: "curses.window",
+    rows: List[Row],
+    cursor: int,
+    top: int,
+    saved: bool,
+    prompt: str = "",
 ) -> Tuple[int, int, List[int]]:
     height, width = screen.getmaxyx()
     screen.erase()
@@ -67,13 +72,79 @@ def _draw(
             screen.chgat(y, 0, highlight_width, style | curses.A_REVERSE)
     if height > 1:
         hints = (
-            "Enter Run   s Save   q/Esc Quit   ↑↓ Move   ←→ Choose   PgUp/PgDn Scroll"
+            "Enter Run   s Save   q/Esc Quit   / Find   ↑↓ Move   ←→ Choose   PgUp/PgDn"
         )
         if saved:
             hints = "Saved   " + hints
-        screen.addstr(height - 1, 0, hints[: width - 1], curses.A_BOLD)
+        screen.addstr(height - 1, 0, (prompt or hints)[: width - 1], curses.A_BOLD)
     screen.refresh()
     return top, count, positions
+
+
+def _score(word: str, name: str) -> int:
+    if name == word:
+        return 4
+    if name.startswith(word):
+        return 3
+    if word in name:
+        return 2
+    letters = iter(name)
+    return int(all(char in letters for char in word))
+
+
+def _matches(rows: List[Row], query: str) -> List[int]:
+    words = query.casefold().split()
+    sections: List[str] = []
+    ranked = []
+    for i, row in enumerate(rows):
+        name = row.label.lstrip()
+        depth = (len(row.label) - len(name)) // 2
+        del sections[depth:]
+        name = name.casefold()
+        scores = [
+            max(_score(word, part) for part in [name, *sections]) for word in words
+        ]
+        if all(scores):
+            ranked.append((-sum(scores), i))
+        if row.header:
+            sections.append(name)
+    return [i for _, i in sorted(ranked)]
+
+
+def _search(
+    screen: "curses.window", rows: List[Row], cursor: int, top: int
+) -> Tuple[int, int]:
+    origin = cursor, top
+    query = ""
+    matches = [cursor]
+    index = 0
+    while True:
+        status = f"{index + 1}/{len(matches)}" if matches else "No match"
+        prompt = (
+            f"/{query}   {status}   ↑↓ Match   Enter Jump   Esc Cancel"
+            if query.strip()
+            else "/   Search names and sections   Esc Cancel"
+        )
+        top, _, _ = _draw(screen, rows, cursor, top, False, prompt)
+        key = screen.get_wch()
+        if key == "\x1b":
+            return origin
+        if key in ("\n", "\r", curses.KEY_ENTER) and matches:
+            return cursor, top
+        if key in (curses.KEY_UP, curses.KEY_DOWN) and matches:
+            index = (index + (1 if key == curses.KEY_DOWN else -1)) % len(matches)
+            cursor = matches[index]
+            continue
+        if key in ("\b", "\x7f", curses.KEY_BACKSPACE):
+            query = query[:-1]
+        elif isinstance(key, str) and key.isprintable():
+            query += key
+        else:
+            continue
+        matches = _matches(rows, query) if query.strip() else [origin[0]]
+        index = 0
+        if matches:
+            cursor = matches[0]
 
 
 def pick(
@@ -98,6 +169,8 @@ def pick(
         saved = key == ord("s")
         if saved:
             save()
+        elif key == ord("/"):
+            cursor, top = _search(screen, rows, cursor, top)
         elif key == curses.KEY_DOWN:
             cursor = min(cursor + 1, len(rows) - 1)
         elif key == curses.KEY_UP:

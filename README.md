@@ -197,7 +197,7 @@ selection as explicit.
     Python             off   [on]
 >     IPython          skip  [uv]
 
-Enter Run   s Save   q/Esc Quit   ↑↓ Move   ←→ Choose   PgUp/PgDn Scroll
+Enter Run   s Save   q/Esc Quit   / Find   ↑↓ Move   ←→ Choose   PgUp/PgDn
 ```
 
 Use ↑/↓ to move one row or **Page Up**/**Page Down** to move one screen.
@@ -205,6 +205,12 @@ Use ←/→ to cycle choices. The tree updates immediately.
 Press **s** to save current choices and keep editing, **Enter** to execute,
 or press **q** or **Esc** to quit and keep changes. Redirected input
 or output uses numbered prompts instead, where an empty answer cancels.
+
+Press **/** to search item and section names as you type. Each word matches
+letters in order, ignoring case. Words can appear in any order, so `hpf ext`
+finds **hyperfine** under **Extended**. Use ↑/↓ to cycle matches.
+**Enter** accepts the highlighted row without running anything. **Esc**
+returns to your original position.
 
 With `@setup(done_when=check)`, a true result from `check(ctx)` marks the task as
 complete. During execution, ppyy checks again before running each prerequisite,
