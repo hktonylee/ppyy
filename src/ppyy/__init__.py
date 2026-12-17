@@ -85,12 +85,12 @@ def predicate(check: Predicate) -> Predicate:
 
 
 def setup(
+    section: Optional[str] = None,
+    label: Optional[str] = None,
     *,
     need: Sequence[Optional[Task]] = (),
     need_first: Optional[Sequence[Task]] = None,
     ask: bool = False,
-    section: Optional[str] = None,
-    label: Optional[str] = None,
     action: Optional[str] = None,
     key_prefix: str = "",
     done_when: Optional[Predicate] = None,

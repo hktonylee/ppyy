@@ -543,8 +543,8 @@ def test_declarative_dependencies_are_editable_and_saved(terminal, tmp_path):
     )
 
     @ppyy.setup(
-        section="Apps",
-        label="app",
+        "Apps",
+        "app",
         action="install",
         need=[manager],
         enabled_all=[lambda ctx: ctx["enabled"]],
@@ -587,7 +587,7 @@ def test_switching_manager_releases_only_automatic_dependencies(
     def rust():
         calls.append("rust")
 
-    @ppyy.setup(section="Tools")
+    @ppyy.setup("Tools")
     def python(ctx):
         calls.append("python")
 

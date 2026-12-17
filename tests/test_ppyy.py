@@ -553,6 +553,8 @@ def test_cancel_choice_in_required_branch_stops_entire_plan():
 
 
 def test_setup_picker_arguments():
+    with pytest.raises(TypeError):
+        ppyy.setup("Tools", "tool", "install")
     with pytest.raises(ValueError, match="require a section"):
         ppyy.setup(label="tool")
     with pytest.raises(ValueError, match="action or need_first"):

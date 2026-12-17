@@ -16,7 +16,7 @@ from ppyy.platform import is_linux, is_macos
 
 
 @setup(
-    section="Tools", label="uv", action="install",
+    "Tools", "uv", action="install",
     done_when=lambda ctx: which("uv") is not None,
 )
 def install_uv(ctx):
@@ -24,7 +24,7 @@ def install_uv(ctx):
 
 
 @setup(
-    section="Tools/Python", label="IPython", action="uv",
+    "Tools/Python", "IPython", action="uv",
     need=[install_uv],
     enabled_any=[is_linux, is_macos],
     done_when=lambda ctx: which("ipython") is not None,
@@ -128,15 +128,16 @@ overwrite an existing backup.
 
 ## Declaring tasks
 
-Use `@setup()` for an unconditional task taking `ctx`. Combine these options
-on one decorator.
+Use `@setup()` for an unconditional task taking `ctx`. Pass
+`section` and `label` as the first two arguments. All other options are
+keyword-only.
 
 - `need=[a, b]` requires both tasks in list order. A completed task already
   satisfies the requirement. An unavailable prerequisite blocks its parent.
 - `need_first=[a, b]` requires one runnable alternative. Set `ask=True` to
   choose among eligible alternatives. Shared prerequisites run once.
-- `section="Tools"` adds a selectable **skip / run** row for a single action.
-  `label` sets the row name and `action` replaces **run**. For multiple
+- `@setup("Tools")` adds a selectable **skip / run** row for a single action.
+  `@setup("Tools", "Editor", action="install")` names the row and replaces **run**. For multiple
   alternatives, supply `section`, `label` and `need_first`. The picker adds
   **skip** and asks automatically. The selected alternative runs after
   `need` and before the decorated function.
@@ -147,7 +148,7 @@ on one decorator.
 from ppyy import execute_interactively, setup
 
 
-@setup(section="Tools", label="uv", action="install")
+@setup("Tools", "uv", action="install")
 def install_uv(ctx):
     print("Install uv")
 
@@ -161,7 +162,7 @@ def via_pip(ctx):
     print("Install with pip")
 
 
-@setup(section="Tools", label="Editor", need_first=[via_uv, via_pip])
+@setup("Tools", "Editor", need_first=[via_uv, via_pip])
 def editor(ctx):
     print("Editor ready")
 
@@ -226,7 +227,7 @@ eligible path even for `ask=True` and ignores saved interactive answers.
 ## Section toggles
 
 Use the same `section` name to group optional choices.
-Use `section="Tools/Python"` and `section="Tools/Rust"` to nest sections.
+Use `@setup("Tools/Python")` and `@setup("Tools/Rust")` to nest sections.
 Toggling **Tools** affects both branches. Toggling **Python** leaves **Rust**
 unchanged. Each header reflects all selectable items beneath it.
 

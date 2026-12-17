@@ -60,8 +60,8 @@ def item(
         options.append(option)
 
     @ppyy.setup(
-        section=section,
-        label=label,
+        section,
+        label,
         key_prefix=key_prefix,
         need=need,
         need_first=options,
