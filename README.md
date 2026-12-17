@@ -49,6 +49,12 @@ shell with `-c`, the script, `--` and the positional arguments.
 `run_powershell(script)` invokes `powershell.exe -NoProfile -NonInteractive -Command`.
 Both forward options such as `capture_output=True` and `timeout=5` to `run`.
 
+For installers that edit shell startup files, use `pp.run_shell(script, export_path=True)`.
+ppyy checks the interactive login shell's PATH before and after a successful run.
+It adds newly discovered directories to the Python process's PATH for later tasks
+and preserves existing entries. If either check fails, PATH stays unchanged.
+The default is `False`. Temporary exports inside the script stay local to that shell.
+
 Use `item` for a row of zero-argument actions. The picker adds **skip** first.
 Section **On** uses the first action for pending rows. Use stable, unique
 section and label pairs so saved choices survive changes to the menu.

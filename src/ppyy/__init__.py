@@ -62,12 +62,59 @@ def run(*args: _Arg, **kwargs: Any) -> "subprocess.CompletedProcess[Any]":
     return subprocess.run(args, check=True, **kwargs)
 
 
+def _shell_path() -> Optional[List[str]]:
+    # Include interactive startup files. Delimit PATH separately from shell output.
+    try:
+        result = run(
+            os.environ.get("SHELL") or "/bin/sh",
+            "-lic",
+            r"""printf '\000%s\000' "$PATH" """,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    parts = os.fsdecode(result.stdout).split("\0")
+    if len(parts) < 3:
+        return None
+    return [
+        path
+        for path in parts[-2].split(os.pathsep)
+        if os.path.isabs(path) and os.path.isdir(path)
+    ]
+
+
+def _merge_path(before: List[str], after: List[str]) -> None:
+    # Keep process-specific entries and insert new directories in shell order.
+    paths = os.get_exec_path()
+    index = 0
+    for path in dict.fromkeys(after):
+        if path in paths:
+            index = paths.index(path) + 1
+        elif path not in before:
+            paths.insert(index, path)
+            index += 1
+    if paths != os.get_exec_path():
+        os.environ["PATH"] = os.pathsep.join(paths)
+
+
 def run_shell(
-    script: Union[str, bytes], *args: _Arg, shell: str = "sh", **kwargs: Any
+    script: Union[str, bytes],
+    *args: _Arg,
+    shell: str = "sh",
+    export_path: bool = False,
+    **kwargs: Any,
 ) -> "subprocess.CompletedProcess[Any]":
-    """Run a script with the selected shell and positional arguments."""
+    """Run a script and optionally import new login-shell PATH directories."""
+    before = _shell_path() if export_path else None
     # For sh -c, reserve $0 so the first installer argument becomes $1.
-    return run(shell, "-c", script, "--", *args, **kwargs)
+    result = run(shell, "-c", script, "--", *args, **kwargs)
+    if before is not None:
+        after = _shell_path()
+        if after is not None:
+            _merge_path(before, after)
+    return result
 
 
 def run_powershell(script: str, **kwargs: Any) -> "subprocess.CompletedProcess[Any]":
