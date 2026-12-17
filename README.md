@@ -43,7 +43,9 @@ A completed prerequisite stays skipped.
 ## Installer helpers
 
 Use `run(*args)` for direct commands and `command(*args)` to defer execution.
-For trusted scripts, `run_shell(script)` invokes `sh -c` and
+For trusted scripts, `run_shell(script, *args, shell="sh")` invokes the selected
+shell with `-c`, the script, `--` and the positional arguments.
+
 `run_powershell(script)` invokes `powershell.exe -NoProfile -NonInteractive -Command`.
 Both forward options such as `capture_output=True` and `timeout=5` to `run`.
 

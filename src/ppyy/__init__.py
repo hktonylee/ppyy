@@ -60,9 +60,12 @@ def run(*args: _Arg, **kwargs: Any) -> "subprocess.CompletedProcess[Any]":
     return subprocess.run(args, check=True, **kwargs)
 
 
-def run_shell(script: str, **kwargs: Any) -> "subprocess.CompletedProcess[Any]":
-    """Run a script with the POSIX shell."""
-    return run("sh", "-c", script, **kwargs)
+def run_shell(
+    script: Union[str, bytes], *args: _Arg, shell: str = "sh", **kwargs: Any
+) -> "subprocess.CompletedProcess[Any]":
+    """Run a script with the selected shell and positional arguments."""
+    # For sh -c, reserve $0 so the first installer argument becomes $1.
+    return run(shell, "-c", script, "--", *args, **kwargs)
 
 
 def run_powershell(script: str, **kwargs: Any) -> "subprocess.CompletedProcess[Any]":

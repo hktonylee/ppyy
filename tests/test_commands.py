@@ -41,6 +41,17 @@ class CommandTests(TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             run_shell("exit 2")
 
+    def test_run_shell_arguments(self):
+        result = run_shell(
+            b'echo "$1:$2"',
+            "-y",
+            "two words",
+            shell="/bin/sh",
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.stdout, "-y:two words\n")
+
     def test_run_powershell(self):
         script = 'Write-Output "two words"'
         with patch("subprocess.run") as invoke:
