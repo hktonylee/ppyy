@@ -3,7 +3,7 @@ import sys
 from unittest import TestCase
 from unittest.mock import patch
 
-from ppyy import command, run
+from ppyy import command, run, run_powershell, run_shell
 
 
 class CommandTests(TestCase):
@@ -32,6 +32,24 @@ class CommandTests(TestCase):
     def test_run_checks_exit_status(self):
         with self.assertRaises(subprocess.CalledProcessError):
             run(sys.executable, "-c", "raise SystemExit(1)")
+
+    def test_run_shell(self):
+        result = run_shell(
+            'value="two words" && echo "$value"', capture_output=True, text=True
+        )
+        self.assertEqual(result.stdout, "two words\n")
+        with self.assertRaises(subprocess.CalledProcessError):
+            run_shell("exit 2")
+
+    def test_run_powershell(self):
+        script = 'Write-Output "two words"'
+        with patch("subprocess.run") as invoke:
+            self.assertIs(run_powershell(script, timeout=5), invoke.return_value)
+            invoke.assert_called_once_with(
+                ("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script),
+                check=True,
+                timeout=5,
+            )
 
     def test_command_defers_execution(self):
         with patch("subprocess.run") as invoke:

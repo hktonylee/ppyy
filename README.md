@@ -42,6 +42,11 @@ A completed prerequisite stays skipped.
 
 ## Installer helpers
 
+Use `run(*args)` for direct commands and `command(*args)` to defer execution.
+For trusted scripts, `run_shell(script)` invokes `sh -c` and
+`run_powershell(script)` invokes `powershell.exe -NoProfile -NonInteractive -Command`.
+Both forward options such as `capture_output=True` and `timeout=5` to `run`.
+
 Use `item` for a row of zero-argument actions. The picker adds **skip** first.
 Section **On** uses the first action for pending rows. Use stable, unique
 section and label pairs so saved choices survive changes to the menu.

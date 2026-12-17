@@ -37,6 +37,8 @@ __all__ = [
     "package_manager",
     "predicate",
     "run",
+    "run_powershell",
+    "run_shell",
     "setup",
     "setup_section",
 ]
@@ -56,6 +58,18 @@ def run(*args: _Arg, **kwargs: Any) -> "subprocess.CompletedProcess[Any]":
                 raise ValueError("stdout and stderr cannot be used with capture_output")
             kwargs["stdout"] = kwargs["stderr"] = subprocess.PIPE
     return subprocess.run(args, check=True, **kwargs)
+
+
+def run_shell(script: str, **kwargs: Any) -> "subprocess.CompletedProcess[Any]":
+    """Run a script with the POSIX shell."""
+    return run("sh", "-c", script, **kwargs)
+
+
+def run_powershell(script: str, **kwargs: Any) -> "subprocess.CompletedProcess[Any]":
+    """Run a Windows PowerShell script without profiles or prompts."""
+    return run(
+        "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script, **kwargs
+    )
 
 
 def command(*args: _Arg) -> Callable[[], "subprocess.CompletedProcess[Any]"]:
