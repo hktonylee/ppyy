@@ -263,6 +263,47 @@ def test_section_gap_is_skipped_when_scrolling(terminal):
     assert lines[6:8] == [(0, ">"), (2, "Git")]
 
 
+def test_page_keys_scroll_by_visible_lines_and_skip_section_gaps(terminal):
+    rows = [
+        Row("Basic", header=True),
+        Row("  one"),
+        Row("  two"),
+        Row("Git", header=True),
+        *[Row(f"  item{i}") for i in range(5)],
+    ]
+    terminal.getmaxyx.return_value = (4, 80)
+    terminal.getch.side_effect = [curses.KEY_NPAGE] * 3 + [curses.KEY_PPAGE] * 3 + [27]
+    pick(terminal, lambda: rows, Mock(), Mock())
+    active = [
+        (y, line.split()[1])
+        for (y, _, line, _), _ in terminal.addstr.call_args_list
+        if line.startswith(">")
+    ]
+    assert active == [
+        (0, "Basic"),
+        (1, "Git"),
+        (1, "item2"),
+        (2, "item4"),
+        (2, "item1"),
+        (1, "two"),
+        (0, "Basic"),
+    ]
+
+
+def test_page_keys_follow_terminal_resize(terminal):
+    rows = [Row(str(i)) for i in range(8)]
+    terminal.getmaxyx.side_effect = [(5, 80), (1, 80), (3, 80)]
+    terminal.getch.side_effect = [curses.KEY_NPAGE, curses.KEY_PPAGE, 10]
+    assert pick(terminal, lambda: rows, Mock(), Mock())
+    lines = [call[0][2] for call in terminal.addstr.call_args_list]
+    assert "PgUp/PgDn" in lines[4]
+    assert [line.split()[1] for line in lines if line.startswith(">")] == [
+        "0",
+        "4",
+        "3",
+    ]
+
+
 def test_section_toggle_controls_packages_and_files(terminal):
     calls = []
 

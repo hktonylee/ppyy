@@ -1,6 +1,7 @@
 """Single-screen review of the current dependency plan."""
 
 import curses
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Tuple
 
@@ -16,7 +17,7 @@ class Row:
 
 def _draw(
     screen: "curses.window", rows: List[Row], cursor: int, top: int, saved: bool
-) -> int:
+) -> Tuple[int, int, List[int]]:
     height, width = screen.getmaxyx()
     screen.erase()
     count = max(1, height - 1)
@@ -65,12 +66,14 @@ def _draw(
         if active and highlight_width:
             screen.chgat(y, 0, highlight_width, style | curses.A_REVERSE)
     if height > 1:
-        hints = "Enter Run   s Save   q/Esc Quit   ↑↓ Move   ←→ Choose"
+        hints = (
+            "Enter Run   s Save   q/Esc Quit   ↑↓ Move   ←→ Choose   PgUp/PgDn Scroll"
+        )
         if saved:
             hints = "Saved   " + hints
         screen.addstr(height - 1, 0, hints[: width - 1], curses.A_BOLD)
     screen.refresh()
-    return top
+    return top, count, positions
 
 
 def pick(
@@ -86,7 +89,7 @@ def pick(
     top = 0
     saved = False
     while True:
-        top = _draw(screen, rows, cursor, top, saved)
+        top, page, positions = _draw(screen, rows, cursor, top, saved)
         key = screen.getch()
         if key in (10, 13, curses.KEY_ENTER):
             return True
@@ -99,6 +102,14 @@ def pick(
             cursor = min(cursor + 1, len(rows) - 1)
         elif key == curses.KEY_UP:
             cursor = max(cursor - 1, 0)
+        elif key == curses.KEY_NPAGE:
+            top += page
+            cursor = min(
+                bisect_left(positions, positions[cursor] + page), len(rows) - 1
+            )
+        elif key == curses.KEY_PPAGE:
+            top -= page
+            cursor = max(bisect_right(positions, positions[cursor] - page) - 1, 0)
         elif key in (curses.KEY_LEFT, curses.KEY_RIGHT):
             row = rows[cursor]
             if row.options:

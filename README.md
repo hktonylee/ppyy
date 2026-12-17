@@ -197,10 +197,11 @@ selection as explicit.
     Python             off   [on]
 >     IPython          skip  [uv]
 
-Enter Run   s Save   q/Esc Quit   ↑↓ Move   ←→ Choose
+Enter Run   s Save   q/Esc Quit   ↑↓ Move   ←→ Choose   PgUp/PgDn Scroll
 ```
 
-Use ↑/↓ to move and ←/→ to cycle choices. The tree updates immediately.
+Use ↑/↓ to move one row or **Page Up**/**Page Down** to move one screen.
+Use ←/→ to cycle choices. The tree updates immediately.
 Press **s** to save current choices and keep editing, **Enter** to execute,
 or press **q** or **Esc** to quit and keep changes. Redirected input
 or output uses numbered prompts instead, where an empty answer cancels.
