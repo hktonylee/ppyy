@@ -270,10 +270,6 @@ def windows_link(
         )
 
 
-def hardlink(src: _Path, dst: _Path, *, section: Optional[str] = None) -> None:
-    link(src, dst, section=section, hard=True)
-
-
 def _sources(
     src: Optional[_Path],
     dst: Optional[_Path],
@@ -306,12 +302,25 @@ def link(
     dst: Optional[_Path] = None,
     *,
     section: Optional[str] = None,
-    hard: bool = False,
     choices: Optional[Mapping[str, _Path]] = None,
 ) -> None:
-    """Offer a link to one source or a choice of named symlink targets."""
-    if hard and choices is not None:
-        raise ValueError("Named choices require symbolic links")
+    """Offer a symbolic link to one source or a choice of named targets."""
+    _link(src, dst, section=section, hard=False, choices=choices)
+
+
+def hardlink(src: _Path, dst: _Path, *, section: Optional[str] = None) -> None:
+    """Offer a hard link to a single source."""
+    _link(src, dst, section=section, hard=True)
+
+
+def _link(
+    src: Optional[_Path],
+    dst: Optional[_Path],
+    *,
+    section: Optional[str],
+    hard: bool,
+    choices: Optional[Mapping[str, _Path]] = None,
+) -> None:
     path, sources = _sources(src, dst, choices, "hardlink" if hard else "link")
     target = _home / path
 

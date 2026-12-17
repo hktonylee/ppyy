@@ -514,8 +514,10 @@ def test_invalid_file_choices(catalog):
             method(section="Tools", dst="config", choices={})
         with pytest.raises(ValueError):
             method(section="Tools", dst="config", choices={"skip": source})
-    with pytest.raises(ValueError):
-        plan.link(section="Tools", dst="config", hard=True, choices={"a": source})
+    with pytest.raises(TypeError, match="hard"):
+        plan.link(source, "config", section="Tools", hard=True)
+    with pytest.raises(TypeError, match="choices"):
+        plan.hardlink(source, "config", section="Tools", choices={"a": source})
     assert not actions
 
 
