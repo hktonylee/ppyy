@@ -135,16 +135,16 @@ def _search(
             index = (index + (1 if key == curses.KEY_DOWN else -1)) % len(matches)
             cursor = matches[index]
             continue
+        previous = query
         if key in ("\b", "\x7f", curses.KEY_BACKSPACE):
             query = query[:-1]
         elif isinstance(key, str) and key.isprintable():
             query += key
-        else:
-            continue
-        matches = _matches(rows, query) if query.strip() else [origin[0]]
-        index = 0
-        if matches:
-            cursor = matches[0]
+        if query != previous:
+            matches = _matches(rows, query) if query.strip() else [origin[0]]
+            index = 0
+            if matches:
+                cursor = matches[0]
 
 
 def pick(
