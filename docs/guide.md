@@ -105,7 +105,7 @@ pp.execute_interactively()
   to a file. Differences in regular files appear in a separate optional
   `(conflict)` row. Depending on the copy never selects a conflict action.
   A conflicting regular file can be backed up as `.bak` before
-  linking. Existing samples offer vimdiff, replace, append and edit.
+  linking. Existing samples offer vimdiff, replace and append.
 - `pp.files.bind_mount(src, dst, fstab="/etc/fstab")` offers directory creation
   and a **bind** action. A matching source, destination and bind option earn ✓.
   Existing symlinks are skipped. Conflicting entries and nonempty destinations
@@ -319,7 +319,7 @@ To keep choices after success, pass an explicit file path. Missing parent
 directories are created on save. Use `.yaml` or `.yml` for YAML. Other paths use
 JSON. Each `item()` row stores the action name alone, for example
 `Basic / fd: cargo`. Only current keys are recognized.
-After a file conflict action such as append, replace, backup, edit or vimdiff
+After a file conflict action such as append, replace, backup or vimdiff
 succeeds, ppyy immediately saves **skip** for that row. If a later task
 fails, restarting won't repeat the edit.
 Numbered prompts ask for confirmation before

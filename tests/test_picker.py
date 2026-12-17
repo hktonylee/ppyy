@@ -997,7 +997,10 @@ def test_file_conflicts_are_one_time_choices(terminal, tmp_path, choice):
     assert target.read_text() == before
 
 
-def test_vimdiff_conflict_opens_sample_and_target_once(terminal, tmp_path, monkeypatch):
+@pytest.mark.parametrize("removed", ["diff", "edit"])
+def test_vimdiff_conflict_opens_sample_and_target_once(
+    terminal, tmp_path, monkeypatch, removed
+):
     ppyy.files.configure(root=tmp_path, home=tmp_path)
     source = tmp_path / "sample"
     target = tmp_path / "config"
@@ -1005,7 +1008,7 @@ def test_vimdiff_conflict_opens_sample_and_target_once(terminal, tmp_path, monke
     target.write_text("local")
     ppyy.files.copy_sample("sample", "config", section="Files")
     state = tmp_path / "state.yaml"
-    ppyy._decisions.save(state, {"Files / config (conflict)": "diff"})
+    ppyy._decisions.save(state, {"Files / config (conflict)": removed})
     run = Mock()
     monkeypatch.setattr("subprocess.run", run)
     terminal.getch.side_effect = [10]
