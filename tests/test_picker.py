@@ -752,7 +752,13 @@ def test_search_no_match_backspace_and_cancel(terminal):
     rows = [Row(name) for name in ("first", "second", "third", "sql")]
     terminal.getmaxyx.return_value = (3, 80)
     terminal.getch.side_effect = [ord("/"), ord("q")]
-    terminal.get_wch.side_effect = [*"sqlx", "\n", curses.KEY_BACKSPACE, "\x1b"]
+    terminal.get_wch.side_effect = [
+        curses.KEY_RESIZE,
+        *"sqlx",
+        "\n",
+        curses.KEY_BACKSPACE,
+        "\x1b",
+    ]
     save = Mock()
     assert not pick(terminal, lambda: rows, Mock(), save)
     save.assert_not_called()
