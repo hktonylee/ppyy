@@ -85,6 +85,7 @@ pp.execute_interactively()
   executable names on PATH by default. Pass `done_when=` with a zero-argument
   function to replace that check. For a macOS app, use
   `done_when=pp.files.is_directory_existed("/Applications/Rectangle.app")`.
+  For a regular file, use `done_when=pp.files.is_file_existed("/etc/example.conf")`.
   Pass `...` for the first name, a string for one
   argument (including spaces), or a list of strings for the exact arguments
   to pass to the manager. A zero-argument callable runs directly without

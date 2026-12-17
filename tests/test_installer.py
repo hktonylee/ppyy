@@ -151,6 +151,18 @@ def test_is_directory_existed(tmp_path):
     assert installed()
 
 
+def test_is_file_existed(tmp_path):
+    path = tmp_path / "config"
+    installed = files.is_file_existed(path)
+    assert not installed()
+    path.touch()
+    assert installed()
+    assert files.is_file_existed(str(path))()
+    path.unlink()
+    path.mkdir()
+    assert not installed()
+
+
 def test_package_done_when_replaces_executable_check(managers, monkeypatch):
     monkeypatch.setattr(
         "shutil.which", lambda name: pytest.fail("unexpected PATH check")

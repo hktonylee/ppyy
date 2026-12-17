@@ -137,6 +137,11 @@ def is_directory_existed(path: _Path) -> Predicate:
     return Path(path).is_dir
 
 
+def is_file_existed(path: _Path) -> Predicate:
+    """Return a live regular file check for done_when."""
+    return Path(path).is_file
+
+
 def directory(
     path: _Path, mode: int = 0o755, *, section: Optional[str] = None
 ) -> Optional[Task]:
