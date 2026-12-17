@@ -13,40 +13,19 @@ def isolated_tasks(monkeypatch, tmp_path):
     monkeypatch.setattr(ppyy, "_setups", {})
 
 
-def test_setup_guards_registration_at_call_time(monkeypatch):
-    from ppyy.platform import is_macos
-
-    @ppyy.setup(helper=True, enabled=is_macos)
-    def tools():
-        ppyy.item("Basic", "brew", install=lambda: None)
-
-    assert tools.__name__ == "tools"
-    monkeypatch.setattr("sys.platform", "linux")
-    tools()
-    assert not ppyy._setups
-    monkeypatch.setattr("sys.platform", "darwin")
-    tools()
-    assert [task.__name__ for task in ppyy._setups] == ["brew"]
-
-
-def test_setup_guards_zero_argument_generator(monkeypatch):
-    from ppyy.platform import is_macos
-
+def test_setup_preserves_function_and_checks_conditions_when_resolving():
     calls = []
 
-    @ppyy.setup(enabled=is_macos)
-    def settings():
-        calls.append("read")
-        yield "first"
-        yield "second"
+    def task():
+        calls.append("called")
 
-    monkeypatch.setattr("sys.platform", "linux")
-    assert list(settings()) == []
+    registered = ppyy.setup(enabled=lambda: False)(task)
+    assert registered is task
+    with pytest.raises(ValueError, match="No eligible path"):
+        execute(registered)
     assert not calls
-    monkeypatch.setattr("sys.platform", "darwin")
-    assert list(settings()) == ["first", "second"]
-    assert calls == ["read"]
-    assert not ppyy._setups
+    registered()
+    assert calls == ["called"]
 
 
 @predicate
@@ -90,20 +69,16 @@ def test_setup_registration_combines_groups_and_respects_veto():
     def no():
         return False
 
-    @ppyy.setup(
-        helper=True, enabled_all=[yes], enabled_any=[no, yes], disabled_all=[yes, no]
-    )
+    @ppyy.setup(enabled_all=[yes], enabled_any=[no, yes], disabled_all=[yes, no])
     def allowed():
         calls.append("allowed")
 
-    @ppyy.setup(helper=True, enabled=yes, disabled_any=[no, yes])
+    @ppyy.setup(enabled=yes, disabled_any=[no, yes])
     def blocked():
         pytest.fail()
 
-    allowed()
-    blocked()
+    execute_interactively()
     assert calls == ["allowed"]
-    assert not ppyy._setups
 
 
 @pytest.mark.parametrize("platform", ["linux", "macos", "other"])
@@ -168,9 +143,6 @@ def test_failure_stops_execution():
 
 
 def test_invalid_setups():
-    with pytest.raises(ValueError, match="Helpers"):
-        ppyy.setup("Tools", helper=True)(lambda: None)
-
     with pytest.raises(ValueError, match="at least one"):
         ppyy.setup(need_first=[])
 

@@ -52,23 +52,18 @@ section and label pairs so saved choices survive changes to the menu.
 from pathlib import Path
 from shutil import which
 
-from ppyy import command, execute_interactively, item, setup
+from ppyy import command, execute_interactively, item
 from ppyy.files import Files
 from ppyy.packages import package
 from ppyy.platform import is_macos
-
-
-@setup(helper=True, enabled=is_macos)
-def mac_tools():
-    package("Tools/CLI", "gsed", brew="gnu-sed")
-
 
 files = Files(Path(__file__).resolve().parent, Path.home())
 
 item("Tools/Python", "ipython", done=which("ipython") is not None,
      uv=command("uv", "tool", "install", "ipython"))
 package("Tools/CLI", "rg", cargo="ripgrep", brew="ripgrep", apt="ripgrep")
-mac_tools()
+if is_macos():
+    package("Tools/CLI", "gsed", brew="gnu-sed")
 files.directory("Shell", ".config/shell")
 files.link("Shell", "aliases", ".config/shell/aliases")
 files.copy_sample("Shell", "profile.sample", ".profile", private=True)
@@ -92,9 +87,6 @@ execute_interactively()
 - `ppyy.platform` provides `is_macos`, `is_linux`, `is_ubuntu` and `is_wsl`. Call them directly
   or pass them to `@setup`. Use `is_ubuntu(before="24.04")` to match known Ubuntu
   releases strictly older than 24.04.
-- Use `@setup(helper=True, enabled=is_macos)` for a registration helper.
-  Conditions are checked each time you call it. Generator functions are
-  automatically treated as helpers and yield nothing when disabled.
 - `Files(root, home)` resolves sources under `root` and destinations under
   `home`. You can also import `directory`, `link`, `hardlink` and `copy_sample`
   from `ppyy.files` for the default working directory and home directory.
@@ -128,6 +120,10 @@ regular file, `backup_<name>` keeps the original as `.bak` and refuses to
 overwrite an existing backup.
 
 ## Declaring tasks
+
+`@setup` registers a task. The resolver checks availability and completion.
+Calling the function directly bypasses those checks. Leave ordinary helpers
+and generators undecorated.
 
 Use `@setup()` for an unconditional task. Pass
 `section` and `label` as the first two arguments. All other options are

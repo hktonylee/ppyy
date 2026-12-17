@@ -1,13 +1,12 @@
 """Pick Paths, Yield Your Way."""
 
 import curses
-import inspect
 import os
 import subprocess
 import sys
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
-from functools import lru_cache, partial, wraps
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import (
     Any,
@@ -19,9 +18,7 @@ from typing import (
     Sequence,
     Set,
     Tuple,
-    TypeVar,
     Union,
-    cast,
 )
 
 from . import _items
@@ -41,7 +38,6 @@ __all__ = [
 
 Predicate = Callable[[], bool]
 Task = Callable[[], None]
-_Function = TypeVar("_Function", bound=Union[Task, Callable[[], Iterator[object]]])
 _Arg = Union[str, bytes, "os.PathLike[str]", "os.PathLike[bytes]"]
 
 
@@ -94,7 +90,6 @@ def setup(
     need: Sequence[Optional[Task]] = (),
     need_first: Optional[Sequence[Task]] = None,
     ask: bool = False,
-    helper: bool = False,
     action: Optional[str] = None,
     done_when: Optional[Predicate] = None,
     enabled: Optional[Predicate] = None,
@@ -103,7 +98,7 @@ def setup(
     enabled_all: Sequence[Predicate] = (),
     disabled_any: Sequence[Predicate] = (),
     disabled_all: Sequence[Predicate] = (),
-) -> Callable[[_Function], _Function]:
+) -> Callable[[Task], Task]:
     """Declare prerequisites, conditions, completion and picker choices together."""
     if need_first is not None and not need_first:
         raise ValueError("need_first requires at least one task")
@@ -134,28 +129,7 @@ def setup(
             and all(check() for check in enabled_all)
         )
 
-    def register(task: _Function) -> _Function:
-        generator = inspect.isgeneratorfunction(task)
-        if helper or generator:
-            if section or need or need_first or done_when or ask:
-                raise ValueError("Helpers only accept availability conditions")
-            if generator:
-
-                @wraps(task)
-                def guarded_generator() -> Iterator[object]:
-                    if matches():
-                        yield from cast(Iterator[object], task())
-
-                return cast(_Function, guarded_generator)
-
-            @wraps(task)
-            def guarded() -> None:
-                if matches():
-                    task()
-
-            return cast(_Function, guarded)
-
-        fn = cast(Task, task)
+    def register(fn: Task) -> Task:
         spec = _setups.setdefault(fn, _Setup())
         spec.conditions.append(matches)
         spec.need += required
@@ -178,7 +152,7 @@ def setup(
                             f"{section} / {name}", spec.action, lambda: None
                         ),
                     )
-        return cast(_Function, fn)
+        return fn
 
     return register
 
