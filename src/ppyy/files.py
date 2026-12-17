@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from functools import partial
 from pathlib import Path
-from typing import Callable, Dict, Mapping, Optional, Sequence, Tuple, Union
+from typing import Dict, Mapping, Optional, Sequence, Tuple, Union
 
 from . import Predicate, Task, command, item, run, run_powershell, setup
 from ._items import Action
@@ -186,7 +186,6 @@ class Files:
         src: _Path,
         dst: str,
         *,
-        show: Callable[[str], None],
         section: Optional[str] = None,
     ) -> None:
         """Offer a WSL-only preview. dst is a trusted PowerShell path expression."""
@@ -201,7 +200,9 @@ class Files:
         )
         def preview() -> None:
             path = _windows_path(source)
-            show(f"""New-Item -ItemType SymbolicLink -Path "{dst}" -Value '{path}'""")
+            print(
+                f"""PowerShell: New-Item -ItemType SymbolicLink -Path "{dst}" -Value '{path}'"""
+            )
 
     def hardlink(
         self, src: _Path, dst: _Path, *, section: Optional[str] = None

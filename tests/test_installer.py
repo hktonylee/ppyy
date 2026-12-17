@@ -460,10 +460,9 @@ def test_windows_link_preview(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("platform.release", lambda: "Linux")
     convert = Mock(return_value=Mock(stdout="C:/user's home/config\n"))
     monkeypatch.setattr(files, "run", convert)
-    show = Mock()
     assert files.windows_link == files._files.windows_link
     files.Files(tmp_path, tmp_path).windows_link(
-        "config", r"$env:USERPROFILE\config", section="Tools", show=show
+        "config", r"$env:USERPROFILE\config", section="Tools"
     )
     (task,) = ppyy._setups
     eligible, _ = ppyy._eligibility()
@@ -471,12 +470,12 @@ def test_windows_link_preview(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("platform.release", lambda: "microsoft")
     eligible, _ = ppyy._eligibility()
     assert eligible(task)
-    show.assert_not_called()
+    assert capsys.readouterr().out == ""
     task()
     convert.assert_called_once_with(
         "wslpath", "-w", tmp_path / "config", text=True, capture_output=True
     )
-    show.assert_called_once_with(
-        r"""New-Item -ItemType SymbolicLink -Path "$env:USERPROFILE\config" -Value 'C:/user''s home/config'"""
+    assert capsys.readouterr().out == (
+        r"""PowerShell: New-Item -ItemType SymbolicLink -Path "$env:USERPROFILE\config" -Value 'C:/user''s home/config'"""
+        "\n"
     )
-    assert capsys.readouterr().out == ""
