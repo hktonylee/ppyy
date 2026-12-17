@@ -5,7 +5,7 @@ from functools import lru_cache
 from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from . import _setup, packages
-from ._setup import Task, _Action, _key, _name, _Setup
+from ._setup import _SKIP, Task, _Action, _key, _name, _Setup
 
 
 def _eligibility(
@@ -97,31 +97,67 @@ def _run_plan(
     graph: Dict[Task, List[Task]],
     setups: Dict[Task, _Setup],
     consumed: Optional[Callable[[str], None]] = None,
-) -> None:
-    """Run the reviewed choices, skipping work completed since planning."""
+    reconsider: Optional[Callable[[_Action, List[Task]], Optional[Task]]] = None,
+) -> bool:
+    """Recheck live predicates. Cancel before running any unreviewed action."""
     visited: Set[Task] = set()
 
-    def visit(task: Task) -> None:
-        if task in visited or task not in graph:
-            return
-        visited.add(task)
-        checks = setups.get(task, _Setup()).done_when
-        for dependency in graph[task]:
-            if any(check() for check in checks):
-                return
-            visit(dependency)
-        if any(check() for check in checks):
-            return
-        if isinstance(task, _Action):
-            print(f"{task.parent} → {task.name}", flush=True)
-            task.run()
-            if task.once and consumed:
-                consumed(task.parent)
-        elif callable(task) and not setups.get(task, _Setup()).action:
-            task()
+    def available(task: Task) -> bool:
+        return all(check() for check in setups.get(task, _Setup()).conditions)
 
-    for root in roots:
-        visit(root)
+    def perform(parent: Task, action: _Action) -> bool:
+        while not available(parent) or not available(action):
+            if reconsider is None:
+                raise ValueError(
+                    f"Action no longer available: {action.parent} → {action.name}"
+                )
+            # Never implicitly add prerequisites from an unreviewed branch.
+            options: List[Task] = [
+                option
+                for option in setups[parent].need_first
+                if isinstance(option, _Action)
+                and option is not action
+                and available(parent)
+                and available(option)
+                and all(dep in visited for dep in setups.get(option, _Setup()).need)
+            ]
+            selected = reconsider(action, options)
+            if selected is None:
+                return False
+            if selected is _SKIP:
+                return True
+            assert isinstance(selected, _Action)
+            action = selected
+            if any(check() for check in setups[parent].done_when):
+                return True
+        print(f"{action.parent} → {action.name}", flush=True)
+        action.run()
+        if action.once and consumed:
+            consumed(action.parent)
+        return True
+
+    def visit(task: Task, parent: Optional[Task] = None) -> bool:
+        if task in visited or task not in graph:
+            return True
+        visited.add(task)
+        spec = setups.get(task, _Setup())
+        for dependency in graph[task]:
+            if any(check() for check in spec.done_when):
+                return True
+            if isinstance(task, _Action) and not available(task):
+                break
+            if not visit(dependency, task):
+                return False
+        if any(check() for check in spec.done_when):
+            return True
+        if isinstance(task, _Action):
+            assert parent is not None
+            return perform(parent, task)
+        if callable(task) and not spec.action:
+            task()
+        return True
+
+    return all(visit(root) for root in roots)
 
 
 def execute(task: Task) -> None:

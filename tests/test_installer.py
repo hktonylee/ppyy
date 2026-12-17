@@ -373,7 +373,7 @@ def test_sample_write_permissions(catalog, action, mode):
     target.write_text("local")
     target.chmod(0o600)
     plan.copy_sample(source, "config", section="Config", mode=mode)
-    actions["config (conflict)"][action]()
+    actions["config"][action]()
     assert target.stat().st_mode & 0o777 == (0o600 if mode is None else mode)
 
 
@@ -390,8 +390,7 @@ def test_copy_sample(catalog):
     assert target.read_text() == "sample"
     target.write_text("local")
     plan.copy_sample(source, "dir/config", section="Config")
-    assert actions["dir/config"]["done"]()
-    options = actions["dir/config (conflict)"]
+    options = actions["dir/config"]
     assert not options["done"]()
     target.write_text("sample")
     options["append"]()
@@ -404,8 +403,7 @@ def test_copy_sample(catalog):
     assert not options["done"]()
     actions.clear()
     plan.copy_sample(source, "dir/config", section="Config")
-    assert actions["dir/config"]["done"]()
-    assert "dir/config (conflict)" not in actions
+    assert not actions["dir/config"]["done"]()
     target.unlink()
     target.symlink_to("missing")
     assert plan.copy_sample(source, "dir/config", section="Config") is None
@@ -491,18 +489,18 @@ def test_copy_choices(catalog):
     assert actions["dir/config"]["done"]()
     target.write_text("local")
     plan.copy_sample(section="Tools", dst="dir/config", choices=choices)
-    assert not actions["dir/config (conflict)"]["done"]()
+    assert not actions["dir/config"]["done"]()
     other.unlink()
     with pytest.raises(FileNotFoundError):
-        actions["dir/config (conflict)"]["backup_full"]()
+        actions["dir/config"]["backup_full"]()
     assert target.read_text() == "local"
     other.write_text("full")
-    actions["dir/config (conflict)"]["backup_full"]()
-    actions["dir/config (conflict)"]["backup_full"]()
+    actions["dir/config"]["backup_full"]()
+    actions["dir/config"]["backup_full"]()
     assert target.read_text() == "full"
     assert target.with_name("config.bak").read_text() == "local"
     with pytest.raises(FileExistsError):
-        actions["dir/config (conflict)"]["backup_minimal"]()
+        actions["dir/config"]["backup_minimal"]()
 
 
 def test_invalid_file_choices(catalog):
@@ -723,4 +721,17 @@ def test_live_directory_and_copy_checks(catalog):
     target.write_bytes(source.read_bytes())
     assert actions["dir/config"]["done"]()
     target.write_text("edited")
-    assert actions["dir/config"]["done"]()
+    assert not actions["dir/config"]["done"]()
+
+
+def test_direct_copy_rejects_changed_destination(tmp_path, monkeypatch):
+    monkeypatch.setattr(ppyy._setup, "_setups", {})
+    files.configure(root=tmp_path, home=tmp_path)
+    (tmp_path / "sample").write_text("sample")
+    target = tmp_path / "config"
+    task = files.copy_sample(
+        "sample", "config", section="Tools", need=[lambda: target.write_text("custom")]
+    )
+    with pytest.raises(ValueError, match="Action no longer available"):
+        ppyy.execute(task)
+    assert target.read_text() == "custom"

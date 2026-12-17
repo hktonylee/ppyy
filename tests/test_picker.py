@@ -967,7 +967,7 @@ def test_sample_dependency_requires_explicit_initial_copy(terminal, tmp_path, ex
     if existing == "missing":
         assert choices["Tools / config"] == "copy"
     elif existing == "custom":
-        assert choices["Tools / config (conflict)"] == "skip"
+        assert choices["Tools / config"] == "skip"
     else:
         assert target.is_symlink()
 
@@ -989,7 +989,7 @@ def test_named_sample_choices_and_one_time_backup(terminal, tmp_path):
     target.write_text("local")
     ppyy._setup._setups.clear()
     ppyy.files.copy_sample(dst="config", section="Files", choices=choices)
-    conflict = "Files / config (conflict)"
+    conflict = "Files / config"
     ppyy._decisions.save(state, {conflict: "backup_minimal"})
     terminal.getch.side_effect = [10]
     execute_interactively(state_path=state)
@@ -1007,12 +1007,12 @@ def test_file_conflicts_are_one_time_choices(terminal, tmp_path, choice):
     target.write_text("local\n")
     (tmp_path / "sample").write_text("sample\n")
     files.copy_sample("sample", "config", section="Files")
-    ppyy._decisions.save(state, {"Files / config (conflict)": choice})
+    ppyy._decisions.save(state, {"Files / config": choice})
     terminal.getch.side_effect = [10]
     execute_interactively(state_path=state)
     expected = "local\nsample\n" if choice == "append" else "sample\n"
     assert target.read_text() == expected
-    assert ppyy._decisions.load(state) == {"Files / config (conflict)": "skip"}
+    assert ppyy._decisions.load(state) == {"Files / config": "skip"}
     if choice == "replace":
         target.write_text("later edits\n")
     before = target.read_text()
@@ -1034,18 +1034,18 @@ def test_vimdiff_conflict_opens_sample_and_target_once(
     target.write_text("local")
     ppyy.files.copy_sample("sample", "config", section="Files")
     state = tmp_path / "state.yaml"
-    ppyy._decisions.save(state, {"Files / config (conflict)": removed})
+    ppyy._decisions.save(state, {"Files / config": removed})
     run = Mock()
     monkeypatch.setattr("subprocess.run", run)
     terminal.getch.side_effect = [10]
     execute_interactively(state_path=state)
     run.assert_not_called()
-    assert ppyy._decisions.load(state) == {"Files / config (conflict)": "skip"}
+    assert ppyy._decisions.load(state) == {"Files / config": "skip"}
     assert target.read_text() == "local"
     terminal.getch.side_effect = [curses.KEY_RIGHT, 10]
     execute_interactively(state_path=state)
     run.assert_called_once_with(("vimdiff", source, target), check=True)
-    assert ppyy._decisions.load(state) == {"Files / config (conflict)": "skip"}
+    assert ppyy._decisions.load(state) == {"Files / config": "skip"}
 
 
 def test_named_link_backup_runs_once(terminal, tmp_path):
@@ -1130,3 +1130,127 @@ def test_file_rows_with_same_label_have_independent_choices(
         "Files / Windows symlink first": "skip",
         "Files / Windows symlink second": "skip",
     }
+
+
+@pytest.mark.parametrize(
+    "created,answer,expected",
+    [
+        ("sample", None, "sample"),
+        ("custom", "1", "custom"),
+        ("custom", "3", "sample"),
+        ("custom", "4", "customsample"),
+        ("custom", "", "custom"),
+    ],
+)
+def test_copy_rechecks_after_prerequisite(
+    terminal, tmp_path, monkeypatch, capsys, created, answer, expected
+):
+    ppyy.files.configure(root=tmp_path, home=tmp_path)
+    state = tmp_path / "state.yaml"
+    target = tmp_path / "config"
+    (tmp_path / "sample").write_text("sample")
+    calls = []
+
+    @ppyy.setup("prepare", section="Tools")
+    def prepare():
+        target.write_text(created)
+
+    ppyy.files.copy_sample("sample", "config", section="Tools", need=[prepare])
+
+    @ppyy.setup("later", section="Tools")
+    def later():
+        calls.append("later")
+
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    prompt = Mock(side_effect=[answer])
+    monkeypatch.setattr("builtins.input", prompt)
+    terminal.getch.side_effect = [curses.KEY_RIGHT, 10]
+    execute_interactively(state_path=state)
+    assert target.read_text() == expected
+    assert calls == ([] if answer == "" else ["later"])
+    if answer is None:
+        prompt.assert_not_called()
+    else:
+        prompt.assert_called_once()
+        output = capsys.readouterr().out
+        assert "Tools / config → copy is no longer available" in output
+        assert "1. skip\n2. vimdiff\n3. replace\n4. append" in output
+        assert ppyy._decisions.load(state)["Tools / config"] == (
+            "skip" if answer else "copy"
+        )
+
+
+def test_conflict_rechecked_while_choosing(terminal, tmp_path, monkeypatch):
+    ppyy.files.configure(root=tmp_path, home=tmp_path)
+    target = tmp_path / "config"
+    source = tmp_path / "sample"
+    source.write_text("sample")
+
+    @ppyy.setup("prepare", section="Tools")
+    def prepare():
+        target.write_text("custom")
+
+    ppyy.files.copy_sample("sample", "config", section="Tools", need=[prepare])
+
+    def answer(prompt):
+        target.write_text("sample")
+        return "4"
+
+    monkeypatch.setattr("builtins.input", answer)
+    terminal.getch.side_effect = [curses.KEY_RIGHT, 10]
+    execute_interactively()
+    assert target.read_text() == "sample"
+
+
+def test_conflict_never_follows_new_symlink(terminal, tmp_path, monkeypatch, capsys):
+    ppyy.files.configure(root=tmp_path, home=tmp_path)
+    target = tmp_path / "config"
+    target.write_text("custom")
+    source = tmp_path / "sample"
+    source.write_text("sample")
+    linked = tmp_path / "linked"
+    linked.write_text("protected")
+
+    @ppyy.setup("prepare", section="Tools")
+    def prepare():
+        target.unlink()
+        target.symlink_to(linked)
+
+    ppyy.files.copy_sample("sample", "config", section="Tools")
+    state = tmp_path / "state.yaml"
+    ppyy._decisions.save(state, {"Tools / prepare": "run", "Tools / config": "replace"})
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", Mock(side_effect=["1"]))
+    terminal.getch.side_effect = [10]
+    execute_interactively(state_path=state)
+    assert linked.read_text() == "protected"
+    assert capsys.readouterr().out.endswith("1. skip\n")
+
+
+def test_changed_action_avoids_obsolete_prerequisites(terminal, monkeypatch):
+    enabled = True
+    calls = []
+
+    @ppyy.setup("prepare", section="Tools")
+    def prepare():
+        nonlocal enabled
+        enabled = False
+
+    @ppyy.setup(
+        "tool",
+        section="Tools",
+        action="old",
+        enabled=lambda: enabled,
+        need=[lambda: pytest.fail("obsolete prerequisite")],
+    )
+    def old():
+        pytest.fail()
+
+    @ppyy.setup("tool", section="Tools", action="new", disabled=lambda: enabled)
+    def new():
+        calls.append("new")
+
+    monkeypatch.setattr("builtins.input", Mock(side_effect=["2"]))
+    terminal.getch.side_effect = [curses.KEY_RIGHT, 10]
+    execute_interactively()
+    assert calls == ["new"]

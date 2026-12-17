@@ -103,9 +103,10 @@ pp.execute_interactively()
   `pp.files.copy_sample` for additional prerequisites on the initial copy.
   Optional `mode=0o600` sets permissions when copying, replacing or appending.
   Omit it to preserve existing permissions and use the process umask for new files.
-  The returned task is satisfied by any existing file, including a symlink
-  to a file. Differences in regular files appear in a separate optional
-  `(conflict)` row. Depending on the copy never selects a conflict action.
+  The picker shows ✓ when the destination matches a sample. Missing files
+  offer copy actions. Different regular files offer conflict actions in the
+  same row. A task that needs the returned prerequisite only requires a file
+  to exist. A custom file or a valid symlink satisfies that prerequisite.
   A conflicting regular file can be backed up as `.bak` before
   linking. Existing samples offer vimdiff, replace and append.
 - `pp.files.bind_mount(src, dst, fstab="/etc/fstab")` offers directory creation
@@ -249,6 +250,11 @@ With `@setup(done_when=check)`, a true result from `check()` marks the task as
 complete. During execution, ppyy checks again before running each prerequisite,
 the selected installer, and the task itself. If an earlier step has completed
 the task, ppyy skips its remaining work and continues with the plan.
+If a selected action becomes unavailable, interactive execution pauses for
+a new numbered choice. For example, a prerequisite may create a different
+file before a planned copy. Select **skip** to keep it, or choose an
+available conflict action. A blank answer cancels the remaining run.
+Direct `execute()` raises `ValueError` instead of prompting.
 The status column shows the result at planning time. `✓` means complete,
 a blank cell means the check returned false, and `?` means no check is defined.
 Completed rows are read-only. Section toggles leave them alone. A saved

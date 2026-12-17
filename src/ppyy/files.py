@@ -4,8 +4,9 @@ import os
 import subprocess
 from functools import partial
 from pathlib import Path
-from typing import Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
+from . import _setup
 from ._commands import run, run_powershell
 from ._setup import Action, Predicate, Task, setup
 from .platform import is_wsl
@@ -422,7 +423,7 @@ def copy_sample(
     choices: Optional[Mapping[str, _Path]] = None,
     need: Sequence[Optional[Task]] = (),
 ) -> Optional[Task]:
-    """Return the initial copy task. Resolving differences is always optional."""
+    """Offer sample actions and return the prerequisite that the file exists."""
     path, sources = _sources(src, dst, choices, "copy")
     target = _home / path
     if not target.is_file() and (target.exists() or target.is_symlink()):
@@ -443,16 +444,23 @@ def copy_sample(
         contents = target.read_bytes()
         return any(source.read_bytes() == contents for source in sources.values())
 
-    if not target.exists():
+    def missing() -> bool:
+        return not target.exists() and not target.is_symlink()
+
+    def regular() -> bool:
+        return target.is_file() and not target.is_symlink()
+
+    if missing():
         directory(path.parent, section=section)
-    initial = None
+    initial: Optional[Task] = None
     for name, source in sources.items():
 
         @setup(
             str(path),
             section=section,
             action=name,
-            done_when=target.is_file,
+            enabled=missing,
+            done_when=matches,
             need=[*_parent(target), *need],
         )
         def copy(source: Path = source) -> None:
@@ -460,20 +468,27 @@ def copy_sample(
 
         initial = initial or copy
 
-    if not target.is_file() or target.is_symlink() or matches():
-        return initial
+    # Consumers need a file, even when its contents differ from the sample.
+    if target.is_file():
+        initial = _setup._Row(str(path), str(path))
+        _setup._setups[initial] = _setup._Setup(
+            conditions=[target.is_file], done_when=[target.is_file]
+        )
 
-    conflict = f"{path} (conflict)"
+    def conflict(action: str) -> Callable[[Action], Action]:
+        return setup(
+            str(path),
+            section=section,
+            action=action,
+            enabled=regular,
+            done_when=matches,
+            once=True,
+        )
+
     if choices is not None:
         for name, source in sources.items():
 
-            @setup(
-                conflict,
-                section=section,
-                action="backup_" + name,
-                done_when=matches,
-                once=True,
-            )
+            @conflict("backup_" + name)
             def backup(source: Path = source) -> None:
                 if source.read_bytes() != target.read_bytes():
                     _with_backup(target, partial(write, source, "xb"))
@@ -482,15 +497,15 @@ def copy_sample(
 
     source = sources["copy"]
 
-    @setup(conflict, section=section, action="vimdiff", done_when=matches, once=True)
+    @conflict("vimdiff")
     def vimdiff() -> None:
         run("vimdiff", source, target)
 
-    @setup(conflict, section=section, action="replace", done_when=matches, once=True)
+    @conflict("replace")
     def replace() -> None:
         write(source, "wb")
 
-    @setup(conflict, section=section, action="append", done_when=matches, once=True)
+    @conflict("append")
     def append() -> None:
         write(source, "ab")
 

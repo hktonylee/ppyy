@@ -10,7 +10,7 @@ from . import packages
 from ._decisions import decision_path, load, save
 from ._picker import Row, pick
 from ._resolver import Choose, _eligibility, _picker_setups, _plan, _run_plan
-from ._setup import _SKIP, Task, _Action, _key, _name, _Setup
+from ._setup import _SKIP, Task, _Action, _key, _name, _Row, _Setup
 
 
 def _prompt(label: str, options: List[Task]) -> Optional[Task]:
@@ -129,6 +129,8 @@ class _InteractiveSession:
 
         def walk(task: Task, depth: int) -> Iterator[Tuple[Task, int]]:
             seen.add(task)
+            if isinstance(task, _Row) and not self.setups[task].optional:
+                return
             yield task, depth
             for child in self.graph.get(task, ()):
                 if child not in seen and not self.setups.get(child, _Setup()).optional:
@@ -223,6 +225,14 @@ class _InteractiveSession:
         self.decisions[key] = "skip"
         self.save()
 
+    def reconsider(self, action: _Action, options: List[Task]) -> Optional[Task]:
+        print(f"Plan changed: {action.parent} → {action.name} is no longer available.")
+        selected = _prompt("Choose a new action", [_SKIP] + options)
+        if selected is not None:
+            self.decisions[action.parent] = _key(selected)
+            self.save()
+        return selected
+
     def execute(self, persistent: bool) -> None:
         if self.interactive:
             if not curses.wrapper(pick, self.review, self.change, self.save):
@@ -248,7 +258,10 @@ class _InteractiveSession:
                 except EOFError:
                     return
 
-        _run_plan(self.active, self.graph, self.setups, self._consumed)
+        if not _run_plan(
+            self.active, self.graph, self.setups, self._consumed, self.reconsider
+        ):
+            return
         if not persistent:
             with suppress(FileNotFoundError):
                 self.path.unlink()
@@ -264,7 +277,11 @@ def execute_interactively(*, state_path: Optional[Path] = None) -> None:
     roots = [
         task
         for task in setups
-        if (setups[task].optional or task not in dependencies) and eligible(task)
+        if (
+            setups[task].optional
+            or (task not in dependencies and not isinstance(task, _Row))
+        )
+        and eligible(task)
     ]
     if not roots:
         print("No eligible tasks.")
