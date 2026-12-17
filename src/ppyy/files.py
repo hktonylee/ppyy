@@ -7,7 +7,7 @@ from functools import partial
 from pathlib import Path
 from typing import Dict, Mapping, Optional, Sequence, Tuple, Union
 
-from . import Task, command, item
+from . import Predicate, Task, command, item
 from ._items import Action
 
 _Path = Union[str, Path]
@@ -17,7 +17,7 @@ def file_item(
     section: str,
     label: str,
     *,
-    done: Optional[bool] = None,
+    done: Optional[Union[bool, Predicate]] = None,
     need: Sequence[Optional[Task]] = (),
     **actions: Action,
 ) -> Optional[Task]:
@@ -199,16 +199,19 @@ class Files:
         path, sources = self._sources(src, dst, choices, "hardlink" if hard else "link")
         target = self.home / path
         actions: Dict[str, Action]
-        current = None
-        if target.exists() and target.is_symlink() != hard:
-            current = next(
-                (
-                    source
-                    for source in sources.values()
-                    if source.exists() and target.samefile(source)
-                ),
-                None,
-            )
+
+        def linked_source() -> Optional[Path]:
+            if target.is_symlink() == hard:
+                return None
+            for source in sources.values():
+                try:
+                    if target.samefile(source):
+                        return source
+                except OSError:
+                    continue
+            return None
+
+        current = linked_source()
         if target.is_symlink() and current is None:
             return
 
@@ -245,7 +248,7 @@ class Files:
         file_item(
             section,
             str(path),
-            done=current is not None,
+            done=lambda ctx: linked_source() is not None,
             need=self._parent(target),
             **actions,
         )

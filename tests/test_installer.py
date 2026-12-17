@@ -197,11 +197,30 @@ def test_directories_and_links(catalog):
     assert (root / "hard").samefile(source)
     plan.link("Config", source, "dir/link")
     plan.hardlink("Config", source, "hard")
-    assert actions["dir/link"]["done"] and actions["hard"]["done"]
+    assert actions["dir/link"]["done"]({}) and actions["hard"]["done"]({})
     (root / "wrong").symlink_to("missing")
     plan.link("Config", source, "wrong")
     plan.hardlink("Config", source, "dir")
     assert "wrong" not in actions and actions["dir"]["done"] is False
+
+
+@pytest.mark.parametrize("directory", [False, True])
+def test_symlink_completion_is_live(tmp_path, monkeypatch, directory):
+    monkeypatch.setattr(ppyy, "_rules", {})
+    source = tmp_path / "source"
+    source.mkdir() if directory else source.touch()
+    target = tmp_path / "link"
+    files.Files(tmp_path, tmp_path).link("Config", source, "link")
+    task = next(task for task, rule in ppyy._rules.items() if rule.optional)
+    (done,) = ppyy._rules[task].completion_checks
+    assert not done({})
+    target.symlink_to("source")
+    assert done({})
+    target.unlink()
+    target.symlink_to("missing")
+    assert not done({})
+    (tmp_path / "missing").touch()
+    assert not done({})
 
 
 def test_link_conflicts_and_rollback(catalog):
@@ -282,13 +301,13 @@ def test_link_choices_switch_only_known_links(catalog):
     other = source.parent / "other"
     choices = {"new": source, "old": "other"}
     plan.link("Tools", dst="config", choices=choices)
-    assert not actions["config"]["done"]
+    assert not actions["config"]["done"]({})
     actions["config"]["new"]()
     assert target.samefile(source)
 
     plan.link("Tools", dst="config", choices=choices)
     options = actions["config"]
-    assert options["done"]
+    assert options["done"]({})
     options["new"]()
     with pytest.raises(FileNotFoundError):
         options["old"]()
@@ -315,7 +334,7 @@ def test_link_choices_backup(catalog):
     target = source.parent / "config"
     target.write_text("local")
     plan.link("Tools", dst="config", choices={"new": source, "old": "other"})
-    assert not actions["config"]["done"]
+    assert not actions["config"]["done"]({})
     actions["config"]["backup_new"]()
     assert target.samefile(source)
     assert (source.parent / "config.bak").read_text() == "local"

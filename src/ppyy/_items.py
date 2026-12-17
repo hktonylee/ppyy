@@ -1,7 +1,7 @@
 """Register optional actions for the interactive picker."""
 
 from pathlib import Path
-from typing import Callable, Mapping, Optional, Sequence
+from typing import Callable, Mapping, Optional, Sequence, Union
 
 import ppyy
 
@@ -43,7 +43,7 @@ def item(
     section: str,
     label: str,
     *,
-    done: Optional[bool] = None,
+    done: Optional[Union[bool, "ppyy.Predicate"]] = None,
     need: Sequence[Optional["ppyy.Task"]] = (),
     action_needs: Optional[Mapping[str, "ppyy.Task"]] = None,
     **actions: Action,
@@ -63,7 +63,7 @@ def item(
         label,
         need=need,
         need_first=options,
-        done_when=None if done is None else lambda ctx: bool(done),
+        done_when=done if callable(done) or done is None else lambda ctx: bool(done),
     )
     def row(ctx: "ppyy.Context") -> None:
         pass
