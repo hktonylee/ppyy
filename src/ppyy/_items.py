@@ -15,11 +15,11 @@ def _name(task: "ppyy.Task", name: str, key: str) -> None:
     task.__name__ = name
 
 
-def name_row(task: "ppyy.Task", section: str, label: str, prefix: str) -> None:
+def name_row(task: "ppyy.Task", section: str, label: str) -> None:
     _name(
         task,
         label if len(label) <= 34 else Path(label).name,
-        f"{prefix}{section} / {label}",
+        f"{section} / {label}",
     )
 
 
@@ -43,7 +43,6 @@ def item(
     section: str,
     label: str,
     *,
-    key_prefix: str = "",
     done: Optional[bool] = None,
     need: Sequence[Optional["ppyy.Task"]] = (),
     action_needs: Optional[Mapping[str, "ppyy.Task"]] = None,
@@ -62,7 +61,6 @@ def item(
     @ppyy.setup(
         section,
         label,
-        key_prefix=key_prefix,
         need=need,
         need_first=options,
         done_when=None if done is None else lambda ctx: bool(done),

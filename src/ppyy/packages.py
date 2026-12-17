@@ -39,7 +39,6 @@ def package(
     return item(
         section,
         binary,
-        key_prefix="",
         done=installed,
         need=need,
         action_needs=managers,

@@ -92,7 +92,6 @@ def setup(
     need_first: Optional[Sequence[Task]] = None,
     ask: bool = False,
     action: Optional[str] = None,
-    key_prefix: str = "",
     done_when: Optional[Predicate] = None,
     enabled: Optional[Predicate] = None,
     disabled: Optional[Predicate] = None,
@@ -170,7 +169,7 @@ def setup(
             rule.ask = ask
             if section and (label or not need_first):
                 name = label or fn.__name__
-                _items.name_row(fn, section, name, key_prefix)
+                _items.name_row(fn, section, name)
                 rule.optional = rule.ask = True
                 if not need_first:
                     rule.alternatives = (

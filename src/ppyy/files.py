@@ -24,7 +24,6 @@ def file_item(
     return item(
         section,
         label,
-        key_prefix="file:",
         done=done,
         need=need,
         action_needs=None,
@@ -179,7 +178,6 @@ class Files:
                 "done",
                 "section",
                 "label",
-                "key_prefix",
             }
             for name in choices
         ):

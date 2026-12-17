@@ -438,6 +438,28 @@ def test_failed_save_preserves_previous_state(tmp_path):
     assert list(tmp_path.iterdir()) == [path]
 
 
+def test_legacy_file_choices_migrate_on_save(tmp_path):
+    path = tmp_path / "state.yaml"
+    saved = {
+        "file:SSH / Host dev": "append",
+        "rerun:__main__.file:Shell / .rc": "link",
+        "Shell / config": "skip",
+        "file:Shell / config": "copy",
+        "file:other": "unchanged",
+    }
+    ppyy.save(path, saved)
+    choices = ppyy.load(path)
+    assert choices == {
+        "SSH / Host dev": "append",
+        "rerun:Shell / .rc": "link",
+        "Shell / config": "skip",
+        "file:other": "unchanged",
+    }
+    ppyy.save(path, choices)
+    assert "file:SSH" not in path.read_text()
+    assert ppyy.load(path) == choices
+
+
 def test_yaml_decisions(tmp_path):
     path = tmp_path / "state.yml"
     path.touch()
@@ -445,7 +467,7 @@ def test_yaml_decisions(tmp_path):
     choices = {
         "rerun:Tools / café": "uv",
         "Basic / rg": "skip",
-        "file:Shell / .rc": "on",
+        "Shell / .rc": "on",
     }
     ppyy.save(path, choices)
     assert path.read_text(encoding="utf-8").startswith(

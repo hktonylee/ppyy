@@ -51,9 +51,9 @@ def test_readable_state_round_trip(tmp_path):
         path.read_text()
         == """{
   "Basic / rg": "cargo",
-  "file:Shell / .rc": "skip",
+  "Shell / .rc": "skip",
   "rerun:Basic / fd": "brew",
-  "rerun:file:Shell / .rc.local": "link",
+  "rerun:Shell / .rc.local": "link",
   "tools.task": "tools.__main__.action"
 }
 """
@@ -122,7 +122,6 @@ def test_package_priority_and_commands(monkeypatch):
     options = register.call_args[1]
     assert options.pop("done")
     assert list(options) == [
-        "key_prefix",
         "need",
         "action_needs",
         "cargo",
@@ -144,7 +143,7 @@ def test_package_priority_and_commands(monkeypatch):
     packages.package("CLI", "tool", brew="tool", apt="tool", cask="app")
     options = register.call_args[1]
     assert not options["done"]
-    assert list(options) == ["key_prefix", "done", "need", "action_needs", "apt"]
+    assert list(options) == ["done", "need", "action_needs", "apt"]
     options["apt"]()
     run.assert_called_with(
         ("sudo", "apt-get", "install", "-y", "--", "tool"), check=True

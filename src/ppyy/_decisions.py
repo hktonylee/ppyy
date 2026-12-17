@@ -38,7 +38,8 @@ def load(path: Path) -> Dict[str, str]:
         raise ValueError(f"Expected a mapping of task names to action names in {path}")
     # Older scripts qualified both tasks and actions with __main__.
     prefix = re.compile(r"^(rerun:)?__main__\.")
-    choices = {}
+    file_row = re.compile(r"^(rerun:)?file:(?=.+ / )")
+    choices: Dict[str, str] = {}
     for key, value in data.items():
         key = prefix.sub(r"\1", key)
         value = prefix.sub(r"\1", value)
@@ -46,7 +47,10 @@ def load(path: Path) -> Dict[str, str]:
         label, _, action = value.rpartition(".")
         if " / " in label and key.endswith(label):
             value = action
-        choices[key] = value
+        # Prefer a current selection if both formats occur in the same file.
+        row = file_row.sub(r"\1", key)
+        if row == key or row not in choices:
+            choices[row] = value
     return choices
 
 
