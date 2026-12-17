@@ -140,6 +140,21 @@ def test_package_availability_and_preference(managers):
     assert packages.package("empty", section="Tools") is None
 
 
+def test_package_done_when_replaces_executable_check(managers, monkeypatch):
+    monkeypatch.setattr(
+        "shutil.which", lambda name: pytest.fail("unexpected PATH check")
+    )
+    ppyy.package_manager("cask")(managers)
+    installed = set()
+    task = packages.package(
+        "app", section="Tools", cask=..., done_when=lambda: "app" in installed
+    )
+    ppyy.execute(task)
+    installed.add("app")
+    ppyy.execute(task)
+    managers.assert_called_once_with("app")
+
+
 def test_package_alias_and_disabled_manager(managers, monkeypatch):
     monkeypatch.setattr("shutil.which", lambda name: name == "alias")
     ppyy.package_manager("os", disabled_all=[lambda: True])(managers)

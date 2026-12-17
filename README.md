@@ -121,7 +121,9 @@ pp.execute_interactively()
   Each label in its `need` list must identify one setup row across all sections.
   Labels resolve at planning time, so declaration order is flexible.
 - `package` offers methods in keyword order. It checks all comma-separated
-  executable names on PATH. Pass `...` for the first name, a string for one
+  executable names on PATH by default. Pass `done_when=` with a zero-argument
+  function to replace that check, for example for fonts or GUI apps.
+  Pass `...` for the first name, a string for one
   argument (including spaces), or a list of strings for the exact arguments
   to pass to the manager. A zero-argument callable runs directly without
   manager registration. Use `need=[task]` for prerequisites shared by all methods.

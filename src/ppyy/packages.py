@@ -93,6 +93,7 @@ def package(
     *,
     section: Optional[str] = None,
     need: Sequence[Optional[Task]] = (),
+    done_when: Optional[Predicate] = None,
     **methods: object,
 ) -> Optional[Task]:
     """Offer managers in keyword order. Ellipsis uses the first binary alias."""
@@ -121,7 +122,12 @@ def package(
         return any(shutil.which(name) for name in aliases)
 
     row = _setup._register_item(
-        binary, actions, section=section, done=installed, need=need, managed=managed
+        binary,
+        actions,
+        section=section,
+        done=installed if done_when is None else done_when,
+        need=need,
+        managed=managed,
     )
     # Completed packages still need a method available on this platform.
     if row and len(managed) == len(actions):
