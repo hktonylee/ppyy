@@ -335,7 +335,9 @@ def _link(
                 continue
         return False
 
-    def link_action(name: str, *, once: bool = False) -> Callable[[Action], Action]:
+    def setup_link_action(
+        name: str, *, once: bool = False
+    ) -> Callable[[Action], Action]:
         return setup(
             str(path),
             section=section,
@@ -354,20 +356,22 @@ def _link(
             directory(path.parent, section=section)
         for name, source in sources.items():
 
-            @link_action(name)
+            @setup_link_action(name)
             def create(source: Path = source) -> None:
                 link_to(source, target, hard)
 
     elif target.is_file() and not hard:
         for name, source in sources.items():
 
-            @link_action("backup_" + name if choices else "backup_and_link", once=True)
+            @setup_link_action(
+                "backup_" + name if choices else "backup_and_link", once=True
+            )
             def backup(source: Path = source) -> None:
                 replace_link(source, target)
 
     elif choices is None and not hard and target.is_dir() and not any(target.iterdir()):
 
-        @link_action("replace_empty_dir", once=True)
+        @setup_link_action("replace_empty_dir", once=True)
         def replace() -> None:
             replace_empty_dir(sources["link"], target)
 
