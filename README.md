@@ -21,14 +21,17 @@ print messages, so you can try the picker without installing anything.
 import ppyy as pp
 
 
-@pp.setup("uv", section="Tools", action="install")
-def install_uv():
-    print("Install uv")
+@pp.setup_section("Tools")
+def tools():
+    @pp.setup("uv", action="install")
+    def install_uv():
+        print("Install uv")
 
+    @pp.setup("IPython", action="uv", need=[install_uv])
+    def install_ipython():
+        print("Install IPython with uv")
 
-@pp.setup("IPython", section="Tools", action="uv", need=[install_uv])
-def install_ipython():
-    print("Install IPython with uv")
+    return install_ipython
 
 
 if __name__ == "__main__":
@@ -45,9 +48,11 @@ on **skip**, the picker highlights it and explains which task needs it.
 >   IPython   skip  [uv]
 ```
 
-Use **/** to search, **s** to save choices, or **q** to quit. To run the
-same steps without prompts, replace `pp.execute_interactively()` with
-`pp.execute(install_ipython)`.
+Use **/** to search, **s** to save choices, or **q** to quit.
+
+`@pp.setup_section` groups both tasks under **Tools** and binds `tools` to
+the returned `install_ipython` task. To run it and its prerequisite without
+prompts, replace `pp.execute_interactively()` with `pp.execute(tools)`.
 
 ## Build your installer
 
