@@ -8,7 +8,7 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from . import _setup
 from ._commands import command, run, run_powershell
-from ._setup import Action, Task, item, setup
+from ._setup import Action, Predicate, Task, item, setup
 from .platform import is_wsl
 
 _Path = Union[str, Path]
@@ -130,6 +130,11 @@ def configure(*, root: _Path, home: _Path) -> None:
 def _parent(target: Path) -> Sequence[Task]:
     parent = _directories.get(target.parent)
     return [parent] if parent else []
+
+
+def is_directory_existed(path: _Path) -> Predicate:
+    """Return a live directory check for done_when."""
+    return Path(path).is_dir
 
 
 def directory(

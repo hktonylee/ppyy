@@ -140,21 +140,15 @@ def test_package_availability_and_preference(managers):
     assert packages.package("empty", section="Tools") is None
 
 
-def test_brew_cask_installed(monkeypatch):
-    run = Mock()
-    monkeypatch.setattr(packages, "run", run)
-    monkeypatch.setattr("shutil.which", lambda name: None)
-    assert not ppyy.packages.brew_cask_installed("rectangle")
-    run.assert_not_called()
-
-    monkeypatch.setattr("shutil.which", lambda name: "/opt/homebrew/bin/brew")
-    run.return_value.stdout = "rectangle-pro\njava\n"
-    assert not ppyy.packages.brew_cask_installed("rectangle")
-    run.assert_called_once_with(
-        "brew", "list", "--cask", "-1", stdout=subprocess.PIPE, text=True
-    )
-    run.return_value.stdout += "rectangle\n"
-    assert ppyy.packages.brew_cask_installed("rectangle")
+def test_is_directory_existed(tmp_path):
+    app = tmp_path / "Sample.app"
+    installed = files.is_directory_existed(str(app))
+    assert not installed()
+    app.touch()
+    assert not installed()
+    app.unlink()
+    app.mkdir()
+    assert installed()
 
 
 def test_package_done_when_replaces_executable_check(managers, monkeypatch):

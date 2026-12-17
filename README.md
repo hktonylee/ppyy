@@ -122,8 +122,8 @@ pp.execute_interactively()
   Labels resolve at planning time, so declaration order is flexible.
 - `package` offers methods in keyword order. It checks all comma-separated
   executable names on PATH by default. Pass `done_when=` with a zero-argument
-  function to replace that check. For Homebrew casks, use
-  `done_when=lambda: pp.packages.brew_cask_installed(name)`.
+  function to replace that check. For a macOS app, use
+  `done_when=pp.files.is_directory_existed("/Applications/Rectangle.app")`.
   Pass `...` for the first name, a string for one
   argument (including spaces), or a list of strings for the exact arguments
   to pass to the manager. A zero-argument callable runs directly without
