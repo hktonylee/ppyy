@@ -651,3 +651,55 @@ def test_selected_installer_can_finish_its_parent():
 
     execute(tool)
     assert calls == ["install"]
+
+
+def test_ambiguous_action_names():
+    with pytest.raises(ValueError, match="reserved"):
+        ppyy.setup("Tools", "app", action="skip")
+
+    @ppyy.setup("Tools", "app", action="install")
+    def first(ctx):
+        pytest.fail()
+
+    @ppyy.setup("Tools", "app", action="install")
+    def second(ctx):
+        pytest.fail()
+
+    with pytest.raises(ValueError, match="Duplicate action install"):
+        execute_interactively()
+
+
+def test_mixed_action_and_need_first():
+    @ppyy.setup("Tools", "app", action="install")
+    def first(ctx):
+        pytest.fail()
+
+    @ppyy.setup("Tools", "app", need_first=[first])
+    def second(ctx):
+        pytest.fail()
+
+    with pytest.raises(ValueError, match="Cannot combine need_first"):
+        execute_interactively()
+
+
+def test_numbered_grouped_actions_keep_first_position(monkeypatch, capsys):
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    calls = []
+
+    @ppyy.setup("Tools", "app", action="link-new")
+    def new(ctx):
+        pytest.fail()
+
+    @ppyy.setup("Tools", "other")
+    def other(ctx):
+        calls.append("other")
+
+    @ppyy.setup("Tools", "app", action="link-old")
+    def old(ctx):
+        calls.append("old")
+
+    with patch("builtins.input", side_effect=["3", "2"]) as prompt:
+        execute_interactively()
+    assert prompt.call_count == 2
+    assert "1. skip\n2. link-new\n3. link-old" in capsys.readouterr().out
+    assert calls == ["old", "other"]

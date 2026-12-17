@@ -140,10 +140,9 @@ keyword-only.
 - `need_first=[a, b]` requires one runnable alternative. Set `ask=True` to
   choose among eligible alternatives. Shared prerequisites run once.
 - `@setup("Tools")` adds a selectable **skip / run** row for a single action.
-  `@setup("Tools", "Editor", action="install")` names the row and replaces **run**. For multiple
-  alternatives, supply `section`, `label` and `need_first`. The picker adds
-  **skip** and asks automatically. The selected alternative runs after
-  `need` and before the decorated function.
+  `@setup("Tools", "Editor", action="install")` names the row and replaces **run**.
+  Repeat the section and label with different action names to offer multiple choices.
+  Use `need_first` on a separate row when a function must run after a chosen prerequisite.
 - `done_when=check` marks the task complete when `check(ctx)` returns true.
   Use `enabled`, `disabled` and their group forms for availability.
 
@@ -156,22 +155,28 @@ def install_uv(ctx):
     print("Install uv")
 
 
-@setup(need=[install_uv])
+@setup("Tools", "Editor", action="uv", need=[install_uv])
 def via_uv(ctx):
     print("Install with uv")
 
 
+@setup("Tools", "Editor", action="pip")
 def via_pip(ctx):
     print("Install with pip")
 
 
-@setup("Tools", "Editor", need_first=[via_uv, via_pip])
-def editor(ctx):
-    print("Editor ready")
-
-
 execute_interactively()
 ```
+
+The picker shows one **Editor** row with **skip**, **uv**, and **pip**.
+Only the selected function and its prerequisites run. Each action has its own
+availability conditions. The first available action in declaration order is
+the default when turning a section on. Action names must be unique within a
+row, and `skip` is reserved.
+
+In the interactive plan, `need=[via_uv]` or `need=[via_pip]` refers to the
+shared Editor row. A true `done_when` on any enabled action completes that row.
+Calling `execute(via_pip)` directly uses the pip implementation.
 
 ## How choices work
 

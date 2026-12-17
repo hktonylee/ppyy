@@ -6,7 +6,7 @@ import os
 import subprocess
 import sys
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache, partial, wraps
 from pathlib import Path
 from typing import (
@@ -74,6 +74,12 @@ class _Rule:
     ask: bool = False
     optional: bool = False
     section: Optional[str] = None
+    action: Optional[str] = None
+
+    def completed_if_enabled(self, ctx: Context) -> bool:
+        return all(check(ctx) for check in self.conditions) and any(
+            done(ctx) for done in self.completion_checks
+        )
 
 
 _rules: Dict[Task, _Rule] = {}
@@ -110,6 +116,8 @@ def setup(
         section = "/".join(parts)
     if (label or action) and not section:
         raise ValueError("Picker labels and actions require a section")
+    if action == "skip":
+        raise ValueError("skip is reserved for the picker")
     if action and need_first:
         raise ValueError("Use action or need_first for a picker row")
 
@@ -172,9 +180,10 @@ def setup(
                 _items.name_row(fn, section, name)
                 rule.optional = rule.ask = True
                 if not need_first:
+                    rule.action = action or "run"
                     rule.alternatives = (
                         _items.alternative(
-                            f"{section} / {name}", action or "run", lambda: None
+                            f"{section} / {name}", rule.action, lambda: None
                         ),
                     )
         return cast(_Function, fn)
@@ -182,7 +191,11 @@ def setup(
     return register
 
 
-def _eligibility(ctx: Context) -> Tuple[Callable[[Task], bool], Set[Task]]:
+def _eligibility(
+    ctx: Context, rules: Optional[Dict[Task, _Rule]] = None
+) -> Tuple[Callable[[Task], bool], Set[Task]]:
+    if rules is None:
+        rules = _rules
     satisfied: Set[Task] = set()
     visiting: Set[Task] = set()
 
@@ -190,7 +203,7 @@ def _eligibility(ctx: Context) -> Tuple[Callable[[Task], bool], Set[Task]]:
     def eligible(task: Task) -> bool:
         if task in visiting:
             raise ValueError(f"Dependency cycle at {task.__name__}")
-        rule = _rules.get(task, _Rule())
+        rule = rules.get(task, _Rule())
         if rule.optional and not all(check(ctx) for check in rule.conditions):
             return False
         if any(done(ctx) for done in rule.completion_checks):
@@ -239,6 +252,7 @@ def _plan(
     eligible: Callable[[Task], bool],
     satisfied: Set[Task],
     graph: Dict[Task, List[Task]],
+    rules: Dict[Task, _Rule],
     choose: Optional[Choose] = None,
 ) -> Optional[List[Task]]:
     steps: List[Task] = []
@@ -255,7 +269,7 @@ def _plan(
             return True
 
         active.add(task)
-        rule = _rules.get(task, _Rule())
+        rule = rules.get(task, _Rule())
         dependencies = list(rule.required)
         graph[task] = dependencies
         for dependency in rule.required:
@@ -287,6 +301,7 @@ def _run_plan(
     roots: Sequence[Task],
     graph: Dict[Task, List[Task]],
     ctx: Context,
+    rules: Dict[Task, _Rule],
 ) -> None:
     """Run the reviewed choices, skipping work completed since planning."""
     visited: Set[Task] = set()
@@ -295,7 +310,7 @@ def _run_plan(
         if task in visited or task not in graph:
             return
         visited.add(task)
-        checks = _rules.get(task, _Rule()).completion_checks
+        checks = rules.get(task, _Rule()).completion_checks
         for dependency in graph[task]:
             if any(check(ctx) for check in checks):
                 return
@@ -315,8 +330,58 @@ def execute(task: Task, ctx: Optional[Context] = None) -> None:
     if not eligible(task):
         raise ValueError(f"No eligible path for {task.__name__}")
     graph: Dict[Task, List[Task]] = {}
-    _plan([task], eligible, satisfied, graph)
-    _run_plan([task], graph, ctx)
+    _plan([task], eligible, satisfied, graph, _rules)
+    _run_plan([task], graph, ctx, _rules)
+
+
+def _picker_rules() -> Dict[Task, _Rule]:
+    """Combine declarations for display without changing direct calls or execute()."""
+    rows: Dict[str, List[Task]] = {}
+    for task, rule in _rules.items():
+        if rule.optional:
+            rows.setdefault(_key(task), []).append(task)
+
+    aliases: Dict[Task, Task] = {}
+    grouped: Dict[Task, _Rule] = {}
+    for key, tasks in rows.items():
+        if len(tasks) == 1:
+            continue
+        row = _items.action_row(key, tasks[0].__name__)
+        group = _Rule(section=_rules[tasks[0]].section, optional=True, ask=True)
+        grouped[row] = group
+        for task in tasks:
+            rule = _rules[task]
+            name = rule.action
+            if not name:
+                raise ValueError(f"Cannot combine need_first with other rows for {key}")
+            if any(option.__name__ == name for option in group.alternatives):
+                raise ValueError(f"Duplicate action {name} for {key}")
+            aliases[task] = row
+            option = _items.action_task(key, name, task)
+            group.alternatives += (option,)
+            grouped[option] = _Rule(
+                conditions=rule.conditions,
+                required=rule.required,
+                completion_checks=group.completion_checks,
+            )
+            if rule.completion_checks:
+                group.completion_checks.append(rule.completed_if_enabled)
+
+    if not aliases:
+        return _rules
+
+    def remap(tasks: Tuple[Task, ...]) -> Tuple[Task, ...]:
+        return tuple(aliases.get(task, task) for task in tasks)
+
+    # Replacing a key preserves the first declaration's position.
+    result = {aliases.get(task, task): rule for task, rule in _rules.items()}
+    result.update(grouped)
+    return {
+        task: replace(
+            rule, required=remap(rule.required), alternatives=remap(rule.alternatives)
+        )
+        for task, rule in result.items()
+    }
 
 
 def execute_interactively(
@@ -325,14 +390,15 @@ def execute_interactively(
     """Collect choices before running any step. Resume interrupted decisions."""
     if ctx is None:
         ctx = {}
-    eligible, satisfied = _eligibility(ctx)
+    rules = _picker_rules()
+    eligible, satisfied = _eligibility(ctx, rules)
     dependencies = {
-        dep for rule in _rules.values() for dep in rule.required + rule.alternatives
+        dep for rule in rules.values() for dep in rule.required + rule.alternatives
     }
     roots = [
         task
-        for task in _rules
-        if (_rules[task].optional or task not in dependencies) and eligible(task)
+        for task in rules
+        if (rules[task].optional or task not in dependencies) and eligible(task)
     ]
     if not roots:
         print("No eligible tasks.")
@@ -351,7 +417,7 @@ def execute_interactively(
                 print(f"Resuming {parent.__name__} with {option.__name__}")
                 return option
         name = parent.__name__
-        section = _rules[parent].section
+        section = rules[parent].section
         if section:
             name = f"{section} / {name}"
         selected = _prompt(f"Choose for {name}", options)
@@ -371,7 +437,7 @@ def execute_interactively(
         skipped: Set[Task] = set()
         selections: Dict[Task, Task] = {}
         for task in roots:
-            rule = _rules[task]
+            rule = rules[task]
             if rule.optional and task not in satisfied:
                 options = list(filter(eligible, rule.alternatives))
                 choice = selector(task, [_items.skip] + options)
@@ -395,7 +461,7 @@ def execute_interactively(
             return selections.get(task) or selector(task, options)
 
         active[:] = [task for task in roots if task not in skipped]
-        steps = _plan(active, eligible, satisfied, graph, resolve)
+        steps = _plan(active, eligible, satisfied, graph, rules, resolve)
         if steps is None:
             return False
         plan[:] = steps
@@ -426,7 +492,7 @@ def execute_interactively(
                 seen.add(task)
                 yield task, depth
                 for child in graph.get(task, ()):
-                    if child not in seen and not _rules.get(child, _Rule()).optional:
+                    if child not in seen and not rules.get(child, _Rule()).optional:
                         yield from walk(child, depth + 1)
 
             for root in roots:
@@ -444,7 +510,7 @@ def execute_interactively(
             # Siblings inherit their parent's section and visible indentation.
             layout = {0: ("", 0)}
             for task, depth in visible():
-                rule = _rules.get(task, _Rule())
+                rule = rules.get(task, _Rule())
                 section, indent = layout[depth]
                 if task in inline and task not in choices:
                     layout[depth + 1] = (section, indent)
@@ -516,7 +582,7 @@ def execute_interactively(
                 for task in plan:
                     if any(child in disabled for child in graph[task]):
                         disabled.add(task)
-                        if _rules.get(task, _Rule()).optional:
+                        if rules.get(task, _Rule()).optional:
                             decisions[_key(task)] = _key(_items.skip)
 
         def persist() -> None:
@@ -539,7 +605,7 @@ def execute_interactively(
         if automatic:
             save(path, {**decisions, **automatic})
 
-    _run_plan(active, graph, ctx)
+    _run_plan(active, graph, ctx, rules)
     if state_path is None:
         with suppress(FileNotFoundError):
             path.unlink()

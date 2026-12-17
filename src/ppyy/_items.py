@@ -31,9 +31,23 @@ _name(skip, "skip", "skip")
 
 
 def alternative(key: str, name: str, action: Action) -> "ppyy.Task":
+    return action_task(key, name, lambda ctx: action())
+
+
+def action_row(key: str, label: str) -> "ppyy.Task":
+    def row(ctx: "ppyy.Context") -> None:
+        pass
+
+    _name(row, label, key)
+    return row
+
+
+def action_task(
+    key: str, name: str, action: Callable[["ppyy.Context"], object]
+) -> "ppyy.Task":
     def perform(ctx: "ppyy.Context") -> None:
         print(f"{key} → {name}", flush=True)
-        action()
+        action(ctx)
 
     _name(perform, name, name)
     return perform
@@ -58,14 +72,10 @@ def item(
             ppyy.setup(need=[action_needs[name]])(option)
         options.append(option)
 
-    @ppyy.setup(
+    return ppyy.setup(
         section,
         label,
         need=need,
         need_first=options,
         done_when=done if callable(done) or done is None else lambda ctx: bool(done),
-    )
-    def row(ctx: "ppyy.Context") -> None:
-        pass
-
-    return row
+    )(action_row(f"{section} / {label}", label))

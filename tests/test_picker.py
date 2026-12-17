@@ -766,3 +766,112 @@ def test_search_no_match_backspace_and_cancel(terminal):
     assert any(line.startswith("/sqlx   No match") for line in lines)
     assert lines[-4].startswith("/sql   1/1")
     assert lines[-3:] == lines[:3]
+
+
+def test_grouped_actions_switch_prerequisites_and_resume(terminal, tmp_path):
+    calls = []
+    state = tmp_path / "state.yaml"
+
+    @ppyy.setup("Tools", "cargo", action="install")
+    def cargo(ctx):
+        calls.append("cargo")
+
+    @ppyy.setup("Tools", "brew", action="install")
+    def brew(ctx):
+        calls.append("brew")
+
+    @ppyy.setup("Tools", "hyperfine", action="cargo", need=[cargo])
+    def via_cargo(ctx):
+        calls.append("via cargo")
+
+    @ppyy.setup("Tools", "hyperfine", action="brew", need=[brew])
+    def via_brew(ctx):
+        calls.append(ctx["message"])
+
+    @ppyy.setup("Tools", "hyperfine", action="apt", enabled=lambda ctx: False)
+    def via_apt(ctx):
+        pytest.fail()
+
+    terminal.getch.side_effect = [curses.KEY_DOWN] * 3 + [
+        curses.KEY_RIGHT,
+        curses.KEY_RIGHT,
+        27,
+    ]
+    execute_interactively(state_path=state)
+    assert calls == []
+    lines = [call[0][2].split() for call in terminal.addstr.call_args_list]
+    assert lines[-7] == [">", "hyperfine", "?", "skip", "[cargo]", "brew"]
+    assert lines[-4][0:3] == ["cargo", "?", "[skip]"]
+    assert lines[-3][0:4] == ["brew", "?", "skip", "[install]"]
+    assert lines[-2] == [">", "hyperfine", "?", "skip", "cargo", "[brew]"]
+    assert ppyy.load(state) == {
+        "Tools / cargo": "skip",
+        "Tools / brew": "install",
+        "Tools / hyperfine": "brew",
+    }
+    terminal.getch.side_effect = [10]
+    execute_interactively({"message": "via brew"}, state_path=state)
+    assert calls == ["brew", "via brew"]
+    ppyy.execute(via_cargo)
+    assert calls[-2:] == ["cargo", "via cargo"]
+
+
+def test_grouped_action_completion_and_disabled_paths(terminal):
+    calls = []
+
+    @ppyy.setup(
+        "Tools",
+        "app",
+        action="disabled",
+        disabled=lambda ctx: True,
+        done_when=lambda ctx: pytest.fail(),
+    )
+    def disabled(ctx):
+        pytest.fail()
+
+    @ppyy.setup("Tools", "app", action="local", done_when=lambda ctx: ctx["done"])
+    def local():
+        calls.append("local")
+
+    @ppyy.setup("Tools", "app", action="unavailable", need=[None])
+    def unavailable(ctx):
+        pytest.fail()
+
+    terminal.getch.side_effect = [curses.KEY_RIGHT, 10, 10]
+    execute_interactively({"done": False})
+    execute_interactively({"done": True})
+    assert calls == ["local"]
+    lines = [call[0][2].split() for call in terminal.addstr.call_args_list]
+    assert lines[1] == ["app", "[skip]", "local"]
+    assert lines[-2] == ["app", "✓"]
+
+
+def test_grouped_action_as_prerequisite(terminal):
+    calls = []
+
+    def prepare(ctx):
+        ctx["ready"] = True
+        calls.append("prepare")
+
+    @ppyy.setup("Tools", "tool", action="first", need=[prepare])
+    def first(ctx):
+        pytest.fail()
+
+    @ppyy.setup(
+        "Tools", "tool", action="second", done_when=lambda ctx: ctx.get("ready")
+    )
+    def second(ctx):
+        pytest.fail()
+
+    @ppyy.setup("Tools", "app", need=[second])
+    def app(ctx):
+        calls.append("app")
+
+    terminal.getch.side_effect = [
+        curses.KEY_DOWN,
+        curses.KEY_DOWN,
+        curses.KEY_RIGHT,
+        10,
+    ]
+    execute_interactively()
+    assert calls == ["prepare", "app"]
