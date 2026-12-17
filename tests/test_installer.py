@@ -338,10 +338,22 @@ def test_initial_copy_needs_parent_and_extra_task(tmp_path, monkeypatch):
     assert (tmp_path / "dir/config").read_text() == "sample"
 
 
+@pytest.mark.parametrize("action", ["replace", "append"])
+@pytest.mark.parametrize("mode", [None, 0o640, 0])
+def test_sample_write_permissions(catalog, action, mode):
+    plan, actions, source = catalog
+    target = source.parent / "config"
+    target.write_text("local")
+    target.chmod(0o600)
+    plan.copy_sample(source, "config", section="Config", mode=mode)
+    actions["config (conflict)"][action]()
+    assert target.stat().st_mode & 0o777 == (0o600 if mode is None else mode)
+
+
 def test_copy_sample(catalog):
     plan, actions, source = catalog
     target = source.parent / "dir/config"
-    plan.copy_sample(source, "dir/config", section="Config", private=True)
+    plan.copy_sample(source, "dir/config", section="Config", mode=0o600)
     copy = actions["dir/config"]["copy"]
     copy()
     assert not target.exists()
@@ -441,7 +453,7 @@ def test_copy_choices(catalog):
     other = source.parent / "other"
     other.write_text("full")
     choices = {"minimal": "source", "full": other}
-    plan.copy_sample(section="Tools", dst="dir/config", choices=choices, private=True)
+    plan.copy_sample(section="Tools", dst="dir/config", choices=choices, mode=0o600)
     assert not actions["dir/config"]["done"]()
     actions["dir"]["mkdir"]()
     actions["dir/config"]["minimal"]()

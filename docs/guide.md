@@ -66,7 +66,7 @@ def tools():
 def shell():
     pp.files.directory(".config/shell")
     pp.files.link("aliases", ".config/shell/aliases")
-    pp.files.copy_sample("profile.sample", ".profile", private=True)
+    pp.files.copy_sample("profile.sample", ".profile", mode=0o600)
 
 
 pp.execute_interactively()
@@ -101,6 +101,8 @@ pp.execute_interactively()
   shared across the module. Calling it again resets directory dependencies.
   Links and copies require missing directory tasks. Pass `need=[task]` to
   `pp.files.copy_sample` for additional prerequisites on the initial copy.
+  Optional `mode=0o600` sets permissions when copying, replacing or appending.
+  Omit it to preserve existing permissions and use the process umask for new files.
   The returned task is satisfied by any existing file, including a symlink
   to a file. Differences in regular files appear in a separate optional
   `(conflict)` row. Depending on the copy never selects a conflict action.

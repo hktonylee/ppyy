@@ -397,8 +397,8 @@ def patch_if_exists(
 def copy_sample(
     src: Optional[_Path] = None,
     dst: Optional[_Path] = None,
-    private: bool = False,
     *,
+    mode: Optional[int] = None,
     section: Optional[str] = None,
     choices: Optional[Mapping[str, _Path]] = None,
     need: Sequence[Optional[Task]] = (),
@@ -409,13 +409,13 @@ def copy_sample(
     if not target.is_file() and (target.exists() or target.is_symlink()):
         return None
 
-    def write(source: Path, mode: str) -> None:
+    def write(source: Path, open_mode: str) -> None:
         if not parent_ready(target):
             return
         data = source.read_bytes()
-        with target.open(mode) as output:
-            if private:
-                os.fchmod(output.fileno(), 0o600)
+        with target.open(open_mode) as output:
+            if mode is not None:
+                os.fchmod(output.fileno(), mode)
             output.write(data)
 
     def matches() -> bool:
