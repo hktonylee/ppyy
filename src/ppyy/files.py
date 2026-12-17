@@ -290,9 +290,10 @@ def link(
     *,
     section: Optional[str] = None,
     choices: Optional[Mapping[str, _Path]] = None,
-) -> None:
+    need: Sequence[Optional[Task]] = (),
+) -> Optional[Task]:
     """Offer a symbolic link to one source or a choice of named targets."""
-    _link(src, dst, section=section, hard=False, choices=choices)
+    return _link(src, dst, section=section, hard=False, choices=choices, need=need)
 
 
 def hardlink(src: _Path, dst: _Path, *, section: Optional[str] = None) -> None:
@@ -307,7 +308,8 @@ def _link(
     section: Optional[str],
     hard: bool,
     choices: Optional[Mapping[str, _Path]] = None,
-) -> None:
+    need: Sequence[Optional[Task]] = (),
+) -> Optional[Task]:
     path, sources = _sources(src, dst, choices, "hardlink" if hard else "link")
     target = _home / path
 
@@ -330,24 +332,28 @@ def _link(
             section=section,
             action=name,
             done_when=done,
-            need=_parent(target),
+            need=[*_parent(target), *need],
             once=once,
         )
 
     linked = done()
     if target.is_symlink() and not linked:
-        return
+        return prerequisite(str(path), target.is_file) if target.is_file() else None
 
     if linked or not target.exists():
         if not linked:
             directory(path.parent, section=section)
+        initial: Optional[Task] = None
         for name, source in sources.items():
 
             @setup_link_action(name)
             def create(source: Path = source) -> None:
                 link_to(source, target, hard)
 
-    elif target.is_file() and not hard:
+            initial = initial or create
+        return initial
+
+    if target.is_file() and not hard:
         for name, source in sources.items():
 
             @setup_link_action(
@@ -356,11 +362,17 @@ def _link(
             def backup(source: Path = source) -> None:
                 replace_link(source, target)
 
-    elif choices is None and not hard and target.is_dir() and not any(target.iterdir()):
+        # A custom config already satisfies readers. Never force a backup.
+        return prerequisite(str(path), target.is_file)
+
+    if choices is None and not hard and target.is_dir() and not any(target.iterdir()):
 
         @setup_link_action("replace_empty_dir", once=True)
         def replace() -> None:
             replace_empty_dir(sources["link"], target)
+
+        return replace
+    return None
 
 
 def patch_if_exists(

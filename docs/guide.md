@@ -100,7 +100,16 @@ pp.execute_interactively()
   the working directory and the user's home directory. Configuration is
   shared across the module. Calling it again resets directory dependencies.
   Links and copies require missing directory tasks. Pass `need=[task]` to
-  `pp.files.copy_file` for additional prerequisites on the initial copy.
+  `pp.files.copy_file` or `pp.files.link` to declare what the config loads.
+  Both return a prerequisite you can pass to another task. For example,
+
+  ```python
+  shared = pp.files.link("zsh/.zshrc_shared", ".zshrc_shared")
+  pp.files.copy_file("zsh/.zshrc.sample", ".zshrc", need=[shared])
+  ```
+
+  Existing custom files satisfy readers without requiring replacement.
+  For copies, extra prerequisites apply to the initial copy only.
   Optional `mode=0o600` sets permissions when copying, replacing or appending.
   Omit it to preserve existing permissions and use the process umask for new files.
   The picker shows ✓ when the destination matches a source file. Missing files

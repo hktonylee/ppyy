@@ -933,6 +933,38 @@ def test_section_helpers_share_picker_paths_and_requirements(
     }
 
 
+@pytest.mark.parametrize("choice", ["new", "old", "custom", "symlink"])
+def test_copy_requires_link_choice_or_existing_config(terminal, tmp_path, choice):
+    ppyy.files.configure(root=tmp_path, home=tmp_path)
+    state = tmp_path / "state.yaml"
+    shared = tmp_path / "shared"
+    for name in ("new", "old", "local", "sample"):
+        (tmp_path / name).write_text(name)
+    if choice == "custom":
+        shared.write_text("local")
+    elif choice == "symlink":
+        shared.symlink_to(tmp_path / "local")
+    base = ppyy.files.link("local", "base", section="Tools")
+    link = ppyy.files.link(
+        dst="shared", choices={"new": "new", "old": "old"}, section="Tools", need=[base]
+    )
+    ppyy.files.copy_file("sample", "config", section="Tools", need=[link])
+    choices = {"Tools / config": "copy"}
+    if choice in ("new", "old"):
+        choices.update({"Tools / base": "link", "Tools / shared": choice})
+    ppyy._decisions.save(state, choices)
+    terminal.getch.side_effect = [10]
+    execute_interactively(state_path=state)
+    assert (tmp_path / "config").read_text() == "sample"
+    assert not (tmp_path / "shared.bak").exists()
+    if choice in ("new", "old"):
+        assert (tmp_path / "base").is_symlink()
+        assert shared.samefile(tmp_path / choice)
+    else:
+        assert shared.read_text() == "local"
+        assert not (tmp_path / "base").exists()
+
+
 @pytest.mark.parametrize("existing", ["missing", "custom", "symlink"])
 def test_sample_dependency_requires_explicit_initial_copy(terminal, tmp_path, existing):
     ppyy.files.configure(root=tmp_path, home=tmp_path)
