@@ -131,6 +131,7 @@ def setup(
     need_first: Optional[Sequence[Task]] = None,
     ask: bool = False,
     action: Optional[str] = None,
+    once: bool = False,
     identifier: Optional[str] = None,
     done_when: Optional[Predicate] = None,
     enabled: Optional[Predicate] = None,
@@ -179,7 +180,7 @@ def setup(
                 if not need_first:
                     spec.action = action or "run"
                     assert callable(fn)
-                    spec.need_first = (_Action(_key(fn), spec.action, fn),)
+                    spec.need_first = (_Action(_key(fn), spec.action, fn, once=once),)
         return fn
 
     return register

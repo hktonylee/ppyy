@@ -972,6 +972,32 @@ def test_sample_dependency_requires_explicit_initial_copy(terminal, tmp_path, ex
         assert target.is_symlink()
 
 
+def test_named_sample_choices_and_one_time_backup(terminal, tmp_path):
+    ppyy.files.configure(root=tmp_path, home=tmp_path)
+    state = tmp_path / "state.yaml"
+    target = tmp_path / "config"
+    choices = {"minimal": "small", "full": "large"}
+    for name, path in choices.items():
+        (tmp_path / path).write_text(name)
+
+    ppyy.files.copy_sample(dst="config", section="Files", choices=choices)
+    ppyy._decisions.save(state, {"Files / config": "full"})
+    terminal.getch.side_effect = [10]
+    execute_interactively(state_path=state)
+    assert target.read_text() == "full"
+
+    target.write_text("local")
+    ppyy._setup._setups.clear()
+    ppyy.files.copy_sample(dst="config", section="Files", choices=choices)
+    conflict = "Files / config (conflict)"
+    ppyy._decisions.save(state, {conflict: "backup_minimal"})
+    terminal.getch.side_effect = [10]
+    execute_interactively(state_path=state)
+    assert target.read_text() == "minimal"
+    assert (tmp_path / "config.bak").read_text() == "local"
+    assert ppyy._decisions.load(state)[conflict] == "skip"
+
+
 @pytest.mark.parametrize("choice", ["append", "replace"])
 def test_file_conflicts_are_one_time_choices(terminal, tmp_path, choice):
     files = ppyy.files

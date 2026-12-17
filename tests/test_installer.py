@@ -239,6 +239,14 @@ def catalog(tmp_path, monkeypatch):
     def capture(label, methods, *, done, **options):
         actions[label] = dict(methods, done=done)
 
+    def capture_setup(label, *, action, done_when, **options):
+        def register(fn):
+            actions.setdefault(label, {"done": done_when})[action] = fn
+            return fn
+
+        return register
+
+    monkeypatch.setattr(files, "setup", capture_setup)
     monkeypatch.setattr(ppyy._setup, "_register_item", capture)
     source = tmp_path / "source"
     source.write_text("sample")

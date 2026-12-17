@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from . import _setup
-from ._commands import command, run, run_powershell
+from ._commands import run, run_powershell
 from ._setup import Action, Predicate, Task, item, setup
 from .platform import is_wsl
 
@@ -426,48 +426,53 @@ def copy_sample(
 
     if not target.exists():
         directory(path.parent, section=section)
-    copies = {name: partial(write, source, "xb") for name, source in sources.items()}
-    initial = _setup._register_item(
-        str(path),
-        copies,
-        section=section,
-        done=target.is_file,
-        need=[*_parent(target), *need],
-    )
+    initial = None
+    for name, source in sources.items():
+
+        @setup(
+            str(path),
+            section=section,
+            action=name,
+            done_when=target.is_file,
+            need=[*_parent(target), *need],
+        )
+        def copy(source: Path = source) -> None:
+            write(source, "xb")
+
+        initial = initial or copy
+
     if not target.is_file() or target.is_symlink() or matches():
         return initial
 
     conflict = f"{path} (conflict)"
     if choices is not None:
+        for name, source in sources.items():
 
-        def replace(source: Path) -> None:
-            if source.read_bytes() != target.read_bytes():
-                _with_backup(target, partial(write, source, "xb"))
+            @setup(
+                conflict,
+                section=section,
+                action="backup_" + name,
+                done_when=matches,
+                once=True,
+            )
+            def backup(source: Path = source) -> None:
+                if source.read_bytes() != target.read_bytes():
+                    _with_backup(target, partial(write, source, "xb"))
 
-        replacements = {
-            "backup_" + name: partial(replace, source)
-            for name, source in sources.items()
-        }
-        _setup._register_item(
-            conflict,
-            replacements,
-            section=section,
-            done=matches,
-            once=tuple(replacements),
-        )
         return initial
 
     source = sources["copy"]
 
-    _setup._register_item(
-        conflict,
-        {
-            "vimdiff": command("vimdiff", source, target),
-            "replace": partial(write, source, "wb"),
-            "append": partial(write, source, "ab"),
-        },
-        section=section,
-        done=matches,
-        once=("vimdiff", "replace", "append"),
-    )
+    @setup(conflict, section=section, action="vimdiff", done_when=matches, once=True)
+    def vimdiff() -> None:
+        run("vimdiff", source, target)
+
+    @setup(conflict, section=section, action="replace", done_when=matches, once=True)
+    def replace() -> None:
+        write(source, "wb")
+
+    @setup(conflict, section=section, action="append", done_when=matches, once=True)
+    def append() -> None:
+        write(source, "ab")
+
     return initial

@@ -166,6 +166,7 @@ their default keys so same-named files can have independent choices.
   choose among eligible alternatives. Shared prerequisites run once.
 - Inside a section, `@setup("Editor")` adds a selectable **skip / run** row for a single action.
   `@setup("Editor", action="install")` names the row and replaces **run**.
+  Set `once=True` to reset the saved choice to **skip** after the action succeeds.
   Repeat the section and label with different action names to offer multiple choices.
   Use `need_first` on a separate row when a function must run after a chosen prerequisite.
 - `done_when=check` marks the task complete when `check()` returns true.
