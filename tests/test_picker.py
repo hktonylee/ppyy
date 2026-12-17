@@ -702,7 +702,7 @@ def test_optional_file_dependencies(terminal, tmp_path):
     source = tmp_path / "sample"
     source.write_text("sample")
     ppyy.files.directory("folder", section="Files")
-    ppyy.files.copy_sample(source, "folder/sub/file", section="Files")
+    ppyy.files.copy_file(source, "folder/sub/file", section="Files")
     ppyy.files.link(source, "folder/sub/link", section="Files")
     terminal.getch.side_effect = [curses.KEY_RIGHT, 10]
     execute_interactively()
@@ -943,7 +943,7 @@ def test_sample_dependency_requires_explicit_initial_copy(terminal, tmp_path, ex
         target.symlink_to(tmp_path / "local")
     if existing != "missing":
         target.write_text("custom")
-    config = ppyy.files.copy_sample("sample", "config", section="Tools")
+    config = ppyy.files.copy_file("sample", "config", section="Tools")
     seen = []
 
     @ppyy.setup("tool", section="Tools", need=[config])
@@ -980,7 +980,7 @@ def test_named_sample_choices_and_one_time_backup(terminal, tmp_path):
     for name, path in choices.items():
         (tmp_path / path).write_text(name)
 
-    ppyy.files.copy_sample(dst="config", section="Files", choices=choices)
+    ppyy.files.copy_file(dst="config", section="Files", choices=choices)
     ppyy._decisions.save(state, {"Files / config": "full"})
     terminal.getch.side_effect = [10]
     execute_interactively(state_path=state)
@@ -988,7 +988,7 @@ def test_named_sample_choices_and_one_time_backup(terminal, tmp_path):
 
     target.write_text("local")
     ppyy._setup._setups.clear()
-    ppyy.files.copy_sample(dst="config", section="Files", choices=choices)
+    ppyy.files.copy_file(dst="config", section="Files", choices=choices)
     conflict = "Files / config"
     ppyy._decisions.save(state, {conflict: "backup_minimal"})
     terminal.getch.side_effect = [10]
@@ -1006,7 +1006,7 @@ def test_file_conflicts_are_one_time_choices(terminal, tmp_path, choice):
     target = tmp_path / "config"
     target.write_text("local\n")
     (tmp_path / "sample").write_text("sample\n")
-    files.copy_sample("sample", "config", section="Files")
+    files.copy_file("sample", "config", section="Files")
     ppyy._decisions.save(state, {"Files / config": choice})
     terminal.getch.side_effect = [10]
     execute_interactively(state_path=state)
@@ -1017,7 +1017,7 @@ def test_file_conflicts_are_one_time_choices(terminal, tmp_path, choice):
         target.write_text("later edits\n")
     before = target.read_text()
     ppyy._setup._setups.clear()
-    files.copy_sample("sample", "config", section="Files")
+    files.copy_file("sample", "config", section="Files")
     terminal.getch.side_effect = [10]
     execute_interactively(state_path=state)
     assert target.read_text() == before
@@ -1032,7 +1032,7 @@ def test_vimdiff_conflict_opens_sample_and_target_once(
     target = tmp_path / "config"
     source.write_text("sample")
     target.write_text("local")
-    ppyy.files.copy_sample("sample", "config", section="Files")
+    ppyy.files.copy_file("sample", "config", section="Files")
     state = tmp_path / "state.yaml"
     ppyy._decisions.save(state, {"Files / config": removed})
     run = Mock()
@@ -1159,7 +1159,7 @@ def test_copy_rechecks_after_prerequisite(
     def prepare():
         target.write_text(created)
 
-    ppyy.files.copy_sample("sample", "config", section="Tools", need=[prepare])
+    ppyy.files.copy_file("sample", "config", section="Tools", need=[prepare])
 
     @ppyy.setup("later", section="Tools")
     def later():
@@ -1194,7 +1194,7 @@ def test_conflict_rechecked_while_choosing(terminal, tmp_path, monkeypatch):
     def prepare():
         target.write_text("custom")
 
-    ppyy.files.copy_sample("sample", "config", section="Tools", need=[prepare])
+    ppyy.files.copy_file("sample", "config", section="Tools", need=[prepare])
 
     def answer(prompt):
         target.write_text("sample")
@@ -1220,7 +1220,7 @@ def test_conflict_never_follows_new_symlink(terminal, tmp_path, monkeypatch, cap
         target.unlink()
         target.symlink_to(linked)
 
-    ppyy.files.copy_sample("sample", "config", section="Tools")
+    ppyy.files.copy_file("sample", "config", section="Tools")
     state = tmp_path / "state.yaml"
     ppyy._decisions.save(state, {"Tools / prepare": "run", "Tools / config": "replace"})
     monkeypatch.setattr("sys.stdout.isatty", lambda: True)

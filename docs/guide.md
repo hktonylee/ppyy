@@ -66,7 +66,7 @@ def tools():
 def shell():
     pp.files.directory(".config/shell")
     pp.files.link("aliases", ".config/shell/aliases")
-    pp.files.copy_sample("profile.sample", ".profile", mode=0o600)
+    pp.files.copy_file("profile.sample", ".profile", mode=0o600)
 
 
 pp.execute_interactively()
@@ -100,15 +100,15 @@ pp.execute_interactively()
   the working directory and the user's home directory. Configuration is
   shared across the module. Calling it again resets directory dependencies.
   Links and copies require missing directory tasks. Pass `need=[task]` to
-  `pp.files.copy_sample` for additional prerequisites on the initial copy.
+  `pp.files.copy_file` for additional prerequisites on the initial copy.
   Optional `mode=0o600` sets permissions when copying, replacing or appending.
   Omit it to preserve existing permissions and use the process umask for new files.
-  The picker shows ✓ when the destination matches a sample. Missing files
+  The picker shows ✓ when the destination matches a source file. Missing files
   offer copy actions. Different regular files offer conflict actions in the
   same row. A task that needs the returned prerequisite only requires a file
   to exist. A custom file or a valid symlink satisfies that prerequisite.
   A conflicting regular file can be backed up as `.bak` before
-  linking. Existing samples offer vimdiff, replace and append.
+  linking. Existing files offer vimdiff, replace and append.
 - `pp.files.bind_mount(src, dst, fstab="/etc/fstab")` offers directory creation
   and a **bind** action. A matching source, destination and bind option earn ✓.
   Existing symlinks are skipped. Conflicting entries and nonempty destinations
@@ -136,14 +136,14 @@ pp.files.link(
     dst=".tmux_mouse.conf",
     choices={"new": "tmux/mouse_new.conf", "old": "tmux/mouse_old.conf"},
 )
-pp.files.copy_sample(
+pp.files.copy_file(
     section="Tmux",
     dst=".tmux.conf",
     choices={"minimal": "tmux/minimal.conf", "full": "tmux/full.conf"},
 )
 ```
 
-A matching link or sample shows ✓ and is read-only in the picker.
+A matching link or file shows ✓ and is read-only in the picker.
 Existing symlinks are left alone. For an existing
 regular file, `backup_<name>` keeps the original as `.bak` and refuses to
 overwrite an existing backup.

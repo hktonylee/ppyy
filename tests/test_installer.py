@@ -358,7 +358,7 @@ def test_initial_copy_needs_parent_and_extra_task(tmp_path, monkeypatch):
     (tmp_path / "sample").write_text("sample")
     backup = files.directory("backup", section="Config")
     parent = files.directory("dir", section="Config")
-    task = files.copy_sample("sample", "dir/config", section="Config", need=[backup])
+    task = files.copy_file("sample", "dir/config", section="Config", need=[backup])
     assert ppyy._setup._setups[task].need == (parent, backup)
     ppyy.execute(task)
     assert (tmp_path / "backup").is_dir()
@@ -372,15 +372,15 @@ def test_sample_write_permissions(catalog, action, mode):
     target = source.parent / "config"
     target.write_text("local")
     target.chmod(0o600)
-    plan.copy_sample(source, "config", section="Config", mode=mode)
+    plan.copy_file(source, "config", section="Config", mode=mode)
     actions["config"][action]()
     assert target.stat().st_mode & 0o777 == (0o600 if mode is None else mode)
 
 
-def test_copy_sample(catalog):
+def test_copy_file(catalog):
     plan, actions, source = catalog
     target = source.parent / "dir/config"
-    plan.copy_sample(source, "dir/config", section="Config", mode=0o600)
+    plan.copy_file(source, "dir/config", section="Config", mode=0o600)
     copy = actions["dir/config"]["copy"]
     copy()
     assert not target.exists()
@@ -389,7 +389,7 @@ def test_copy_sample(catalog):
     assert target.stat().st_mode & 0o777 == 0o600
     assert target.read_text() == "sample"
     target.write_text("local")
-    plan.copy_sample(source, "dir/config", section="Config")
+    plan.copy_file(source, "dir/config", section="Config")
     options = actions["dir/config"]
     assert not options["done"]()
     target.write_text("sample")
@@ -402,11 +402,11 @@ def test_copy_sample(catalog):
     target.symlink_to(source)
     assert not options["done"]()
     actions.clear()
-    plan.copy_sample(source, "dir/config", section="Config")
+    plan.copy_file(source, "dir/config", section="Config")
     assert not actions["dir/config"]["done"]()
     target.unlink()
     target.symlink_to("missing")
-    assert plan.copy_sample(source, "dir/config", section="Config") is None
+    assert plan.copy_file(source, "dir/config", section="Config") is None
 
 
 def test_file_edits(tmp_path):
@@ -478,17 +478,17 @@ def test_copy_choices(catalog):
     other = source.parent / "other"
     other.write_text("full")
     choices = {"minimal": "source", "full": other}
-    plan.copy_sample(section="Tools", dst="dir/config", choices=choices, mode=0o600)
+    plan.copy_file(section="Tools", dst="dir/config", choices=choices, mode=0o600)
     assert not actions["dir/config"]["done"]()
     actions["dir"]["mkdir"]()
     actions["dir/config"]["minimal"]()
     assert target.read_bytes() == source.read_bytes()
     assert target.stat().st_mode & 0o777 == 0o600
 
-    plan.copy_sample(section="Tools", dst="dir/config", choices=choices)
+    plan.copy_file(section="Tools", dst="dir/config", choices=choices)
     assert actions["dir/config"]["done"]()
     target.write_text("local")
-    plan.copy_sample(section="Tools", dst="dir/config", choices=choices)
+    plan.copy_file(section="Tools", dst="dir/config", choices=choices)
     assert not actions["dir/config"]["done"]()
     other.unlink()
     with pytest.raises(FileNotFoundError):
@@ -505,7 +505,7 @@ def test_copy_choices(catalog):
 
 def test_invalid_file_choices(catalog):
     plan, actions, source = catalog
-    for method in (plan.link, plan.copy_sample):
+    for method in (plan.link, plan.copy_file):
         with pytest.raises(ValueError):
             method(section="Tools", dst="config")
         with pytest.raises(ValueError):
@@ -713,7 +713,7 @@ def test_package_rechecks_after_manager_install(managers, monkeypatch):
 
 def test_live_directory_and_copy_checks(catalog):
     plan, actions, source = catalog
-    plan.copy_sample("source", "dir/config", section="Files")
+    plan.copy_file("source", "dir/config", section="Files")
     folder = source.parent / "dir"
     assert not actions["dir"]["done"]()
     folder.mkdir()
@@ -731,7 +731,7 @@ def test_direct_copy_rejects_changed_destination(tmp_path, monkeypatch):
     files.configure(root=tmp_path, home=tmp_path)
     (tmp_path / "sample").write_text("sample")
     target = tmp_path / "config"
-    task = files.copy_sample(
+    task = files.copy_file(
         "sample", "config", section="Tools", need=[lambda: target.write_text("custom")]
     )
     with pytest.raises(ValueError, match="Action no longer available"):

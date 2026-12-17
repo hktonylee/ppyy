@@ -424,7 +424,7 @@ def patch_if_exists(
     return patch
 
 
-def copy_sample(
+def copy_file(
     src: Optional[_Path] = None,
     dst: Optional[_Path] = None,
     *,
@@ -433,7 +433,7 @@ def copy_sample(
     choices: Optional[Mapping[str, _Path]] = None,
     need: Sequence[Optional[Task]] = (),
 ) -> Optional[Task]:
-    """Offer sample actions and return the prerequisite that the file exists."""
+    """Offer copy actions and return a prerequisite for file existence."""
     path, sources = _sources(src, dst, choices, "copy")
     target = _home / path
     if not target.is_file() and (target.exists() or target.is_symlink()):
@@ -478,7 +478,7 @@ def copy_sample(
 
         initial = initial or copy
 
-    # Consumers need a file, even when its contents differ from the sample.
+    # Consumers need a file, even when its contents differ from the source.
     if target.is_file():
         initial = _setup._Row(str(path), str(path))
         _setup._setups[initial] = _setup._Setup(
