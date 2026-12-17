@@ -972,6 +972,27 @@ def test_sample_dependency_requires_explicit_initial_copy(terminal, tmp_path, ex
         assert target.is_symlink()
 
 
+def test_copy_planning_reads_each_file_once(terminal, tmp_path, monkeypatch):
+    ppyy.files.configure(root=tmp_path, home=tmp_path)
+    choices = {"minimal": "small", "full": "large"}
+    paths = [tmp_path / name for name in ("config", "small", "large")]
+    for path in paths:
+        path.write_text(path.name)
+    ppyy.files.copy_file(dst="config", section="Files", choices=choices)
+
+    reads = []
+    read_bytes = type(tmp_path).read_bytes
+
+    def track(path):
+        reads.append(path)
+        return read_bytes(path)
+
+    monkeypatch.setattr(type(tmp_path), "read_bytes", track)
+    terminal.getch.side_effect = [27]
+    execute_interactively()
+    assert reads == paths
+
+
 def test_named_sample_choices_and_one_time_backup(terminal, tmp_path):
     ppyy.files.configure(root=tmp_path, home=tmp_path)
     state = tmp_path / "state.yaml"

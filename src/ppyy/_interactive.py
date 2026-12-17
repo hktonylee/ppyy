@@ -93,15 +93,14 @@ class _InteractiveSession:
         self.active[:] = [task for task in self.roots if task not in skipped]
         # Stop traversal at skipped rows. Their incoming edges still identify
         # missing requirements, without choosing a method or its dependencies.
-        steps = _plan(
+        if not _plan(
             self.active,
             self.eligible,
             self.satisfied | skipped,
             self.graph,
             self.setups,
             resolve,
-        )
-        if steps is None:
+        ):
             return False
         for parent, children in self.graph.items():
             for child in children:

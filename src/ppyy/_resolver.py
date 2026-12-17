@@ -23,7 +23,8 @@ def _eligibility(
         spec = setups.get(task, _Setup())
         if spec.optional and not all(check() for check in spec.conditions):
             return False
-        if any(done() for done in spec.done_when):
+        # The parent row already checked completion for its actions.
+        if not isinstance(task, _Action) and any(done() for done in spec.done_when):
             satisfied.add(task)
             return True
         visiting.add(task)
@@ -49,18 +50,13 @@ def _plan(
     graph: Dict[Task, List[Task]],
     setups: Dict[Task, _Setup],
     choose: Optional[Choose] = None,
-) -> Optional[List[Task]]:
-    steps: List[Task] = []
-    planned: Set[Task] = set()
+) -> bool:
     active: Set[Task] = set()
 
     def visit(task: Task) -> bool:
         if task in active:
             raise ValueError(f"Dependency cycle at {_name(task)}")
-        if task in planned:
-            return True
-        planned.add(task)
-        if task in satisfied:
+        if task in graph or task in satisfied:
             return True
 
         active.add(task)
@@ -86,10 +82,9 @@ def _plan(
             if not visit(selected):
                 return False
         active.remove(task)
-        steps.append(task)
         return True
 
-    return steps if all(map(visit, roots)) else None
+    return all(map(visit, roots))
 
 
 def _run_plan(

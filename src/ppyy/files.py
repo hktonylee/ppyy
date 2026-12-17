@@ -6,9 +6,8 @@ from functools import partial
 from pathlib import Path
 from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
-from . import _setup
 from ._commands import run, run_powershell
-from ._setup import Action, Predicate, Task, setup
+from ._setup import Action, Predicate, Task, prerequisite, setup
 from .platform import is_wsl
 
 _Path = Union[str, Path]
@@ -280,19 +279,7 @@ def _sources(
         raise ValueError("Provide dst and exactly one of src or choices")
     if src is not None:
         return Path(dst), {default: _root / src}
-    if not choices or any(
-        not name.strip()
-        or name
-        in {
-            "skip",
-            "need",
-            "action_needs",
-            "done",
-            "section",
-            "label",
-        }
-        for name in choices
-    ):
+    if not choices or any(not name.strip() or name == "skip" for name in choices):
         raise ValueError("Provide nonempty choices with valid action names")
     return Path(dst), {name: _root / path for name, path in choices.items()}
 
@@ -471,10 +458,7 @@ def copy_file(
 
     # Consumers need a file, even when its contents differ from the source.
     if target.is_file():
-        initial = _setup._Row(str(path), str(path))
-        _setup._setups[initial] = _setup._Setup(
-            conditions=[target.is_file], done_when=[target.is_file]
-        )
+        initial = prerequisite(str(path), target.is_file)
 
     def conflict(action: str) -> Callable[[Action], Action]:
         return setup(

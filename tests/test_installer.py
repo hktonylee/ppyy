@@ -519,6 +519,28 @@ def test_copy_choices(catalog):
         actions["dir/config"]["backup_minimal"]()
 
 
+@pytest.mark.parametrize("method", [files.link, files.copy_file])
+def test_file_choices_accept_item_keyword_names(method, tmp_path, monkeypatch):
+    monkeypatch.setattr(ppyy._setup, "_setups", {})
+    files.configure(root=tmp_path, home=tmp_path)
+    names = ("need", "action_needs", "done", "section", "label")
+    method(dst="config", section="Tools", choices=dict.fromkeys(names, "source"))
+    actions = [spec.action for spec in ppyy._setup._setups.values()]
+    assert actions[: len(names)] == list(names)
+
+
+def test_existing_copy_prerequisite_checks_file_at_planning(tmp_path, monkeypatch):
+    monkeypatch.setattr(ppyy._setup, "_setups", {})
+    files.configure(root=tmp_path, home=tmp_path)
+    target = tmp_path / "config"
+    target.write_text("custom")
+    task = files.copy_file("source", "config", section="Tools")
+    ppyy.execute(task)
+    target.unlink()
+    with pytest.raises(ValueError, match="No eligible path for config"):
+        ppyy.execute(task)
+
+
 def test_invalid_file_choices(catalog):
     plan, actions, source = catalog
     for method in (plan.link, plan.copy_file):
@@ -528,8 +550,9 @@ def test_invalid_file_choices(catalog):
             method(section="Tools", src=source, dst="config", choices={"a": source})
         with pytest.raises(ValueError):
             method(section="Tools", dst="config", choices={})
-        with pytest.raises(ValueError):
-            method(section="Tools", dst="config", choices={"skip": source})
+        for invalid in ("skip", "   "):
+            with pytest.raises(ValueError):
+                method(section="Tools", dst="config", choices={invalid: source})
     with pytest.raises(TypeError, match="hard"):
         plan.link(source, "config", section="Tools", hard=True)
     with pytest.raises(TypeError, match="choices"):

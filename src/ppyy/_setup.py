@@ -50,11 +50,6 @@ class _Setup:
     label: Optional[str] = None
     identifier: Optional[str] = None
 
-    def completed_if_enabled(self) -> bool:
-        return all(check() for check in self.conditions) and any(
-            done() for done in self.done_when
-        )
-
 
 _setups: Dict[Task, _Setup] = {}
 
@@ -209,6 +204,13 @@ def _name(task: Task) -> str:
     return label if len(label) <= 34 else Path(label).name
 
 
+def prerequisite(label: str, check: Predicate) -> Task:
+    """Require a live condition without adding a picker action."""
+    task = _Row(label, label)
+    _setups[task] = _Setup(conditions=[check], done_when=[check])
+    return task
+
+
 def item(
     label: str,
     *,
@@ -258,6 +260,7 @@ def _combine(tasks: Sequence[Task], grouped: Dict[Task, _Setup]) -> _Row:
     first = _setups[tasks[0]]
     group = _Setup(section=first.section, label=first.label, optional=True, ask=True)
     grouped[row] = group
+    actions_with_checks = []
     for task in tasks:
         spec = _setups[task]
         name = spec.action
@@ -273,5 +276,22 @@ def _combine(tasks: Sequence[Task], grouped: Dict[Task, _Setup]) -> _Row:
             done_when=group.done_when,
         )
         if spec.done_when:
-            group.done_when.append(spec.completed_if_enabled)
+            actions_with_checks.append(spec)
+
+    def completed() -> bool:
+        # Actions can share a predicate. Recheck it on each execution step.
+        seen = set()
+        for spec in actions_with_checks:
+            if not all(enabled() for enabled in spec.conditions):
+                continue
+            for check in spec.done_when:
+                if id(check) in seen:
+                    continue
+                seen.add(id(check))
+                if check():
+                    return True
+        return False
+
+    if actions_with_checks:
+        group.done_when.append(completed)
     return row

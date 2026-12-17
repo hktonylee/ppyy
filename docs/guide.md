@@ -128,7 +128,8 @@ pp.execute_interactively()
 ### Named file choices
 
 Pass `choices` instead of `src` to offer several sources for one destination.
-The picker lists them in mapping order after **skip**.
+The picker lists them in mapping order after **skip**. Choice names must
+contain a non-whitespace character. The picker reserves `skip`.
 
 ```python
 pp.files.link(
@@ -205,6 +206,8 @@ row, and `skip` is reserved.
 
 In the interactive plan, `need=[via_uv]` or `need=[via_pip]` refers to the
 shared Editor row. A true `done_when` on any enabled action completes that row.
+When actions share the same predicate, the planner checks it once per row.
+Execution rechecks it as prerequisites run.
 Calling `execute(via_pip)` directly uses the pip implementation.
 
 ## How choices work
