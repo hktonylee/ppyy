@@ -923,6 +923,36 @@ def test_section_helpers_share_picker_paths_and_requirements(
     }
 
 
+@pytest.mark.parametrize("existing", ["missing", "custom", "symlink"])
+def test_sample_dependency_only_selects_initial_copy(terminal, tmp_path, existing):
+    ppyy.files.configure(root=tmp_path, home=tmp_path)
+    state = tmp_path / "state.yaml"
+    (tmp_path / "sample").write_text("sample")
+    target = tmp_path / "config"
+    if existing == "symlink":
+        target.symlink_to(tmp_path / "local")
+    if existing != "missing":
+        target.write_text("custom")
+    config = ppyy.files.copy_sample("sample", "config", section="Tools")
+    seen = []
+
+    @ppyy.setup("tool", section="Tools", need=[config])
+    def tool():
+        seen.append(target.read_text())
+
+    ppyy._decisions.save(state, {"Tools / tool": "run"})
+    terminal.getch.side_effect = [10]
+    execute_interactively(state_path=state)
+    assert seen == ["sample" if existing == "missing" else "custom"]
+    choices = ppyy._decisions.load(state)
+    if existing == "missing":
+        assert choices["Tools / config"] == "copy"
+    elif existing == "custom":
+        assert choices["Tools / config (conflict)"] == "skip"
+    else:
+        assert target.is_symlink()
+
+
 @pytest.mark.parametrize("choice", ["append", "replace"])
 def test_file_conflicts_are_one_time_choices(terminal, tmp_path, choice):
     files = ppyy.files
@@ -932,12 +962,12 @@ def test_file_conflicts_are_one_time_choices(terminal, tmp_path, choice):
     target.write_text("local\n")
     (tmp_path / "sample").write_text("sample\n")
     files.copy_sample("sample", "config", section="Files")
-    ppyy._decisions.save(state, {"Files / config": choice})
+    ppyy._decisions.save(state, {"Files / config (conflict)": choice})
     terminal.getch.side_effect = [10]
     execute_interactively(state_path=state)
     expected = "local\nsample\n" if choice == "append" else "sample\n"
     assert target.read_text() == expected
-    assert ppyy._decisions.load(state) == {"Files / config": "skip"}
+    assert ppyy._decisions.load(state) == {"Files / config (conflict)": "skip"}
     if choice == "replace":
         target.write_text("later edits\n")
     before = target.read_text()
@@ -956,13 +986,13 @@ def test_vimdiff_conflict_opens_sample_and_target_once(terminal, tmp_path, monke
     target.write_text("local")
     ppyy.files.copy_sample("sample", "config", section="Files")
     state = tmp_path / "state.yaml"
-    ppyy._decisions.save(state, {"Files / config": "vimdiff"})
+    ppyy._decisions.save(state, {"Files / config (conflict)": "vimdiff"})
     run = Mock()
     monkeypatch.setattr("subprocess.run", run)
     terminal.getch.side_effect = [10]
     execute_interactively(state_path=state)
     run.assert_called_once_with(("vimdiff", source, target), check=True)
-    assert ppyy._decisions.load(state) == {"Files / config": "skip"}
+    assert ppyy._decisions.load(state) == {"Files / config (conflict)": "skip"}
 
 
 def test_consumed_choice_saved_before_later_failure(terminal, tmp_path):

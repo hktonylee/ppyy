@@ -397,12 +397,12 @@ def copy_sample(
     section: Optional[str] = None,
     choices: Optional[Mapping[str, _Path]] = None,
     need: Sequence[Optional[Task]] = (),
-) -> None:
-    """Offer sample files. Extra prerequisites apply only to initial copies."""
+) -> Optional[Task]:
+    """Return the initial copy task. Resolving differences is always optional."""
     path, sources = _sources(src, dst, choices, "copy")
     target = _home / path
-    if target.is_symlink() or target.is_dir():
-        return
+    if not target.is_file() and (target.exists() or target.is_symlink()):
+        return None
 
     def write(source: Path, mode: str) -> None:
         if not parent_ready(target):
@@ -421,18 +421,18 @@ def copy_sample(
 
     if not target.exists():
         directory(path.parent, section=section)
-        copies = {
-            name: partial(write, source, "xb") for name, source in sources.items()
-        }
-        _setup._register_item(
-            str(path),
-            copies,
-            section=section,
-            done=matches,
-            need=[*_parent(target), *need],
-        )
-        return
+    copies = {name: partial(write, source, "xb") for name, source in sources.items()}
+    initial = _setup._register_item(
+        str(path),
+        copies,
+        section=section,
+        done=target.is_file,
+        need=[*_parent(target), *need],
+    )
+    if not target.is_file() or target.is_symlink() or matches():
+        return initial
 
+    conflict = f"{path} (conflict)"
     if choices is not None:
 
         def replace(source: Path) -> None:
@@ -444,13 +444,13 @@ def copy_sample(
             for name, source in sources.items()
         }
         _setup._register_item(
-            str(path),
+            conflict,
             replacements,
             section=section,
             done=matches,
             once=tuple(replacements),
         )
-        return
+        return initial
 
     source = sources["copy"]
 
@@ -460,7 +460,7 @@ def copy_sample(
             result.check_returncode()
 
     _setup._register_item(
-        str(path),
+        conflict,
         {
             "diff": diff,
             "replace": partial(write, source, "wb"),
@@ -472,3 +472,4 @@ def copy_sample(
         done=matches,
         once=("replace", "append", "edit", "vimdiff"),
     )
+    return initial

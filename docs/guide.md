@@ -101,6 +101,9 @@ pp.execute_interactively()
   shared across the module. Calling it again resets directory dependencies.
   Links and copies select missing directory tasks. Pass `need=[task]` to
   `pp.files.copy_sample` for additional prerequisites on the initial copy.
+  The returned task is satisfied by any existing file, including a symlink
+  to a file. Differences in regular files appear in a separate optional
+  `(conflict)` row. Depending on the copy never selects a conflict action.
   Switching off a directory
   deselects its pending children. A conflicting regular file can be backed up as `.bak` before
   linking. Existing samples offer diff, replace, append, edit and vimdiff.
