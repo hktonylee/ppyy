@@ -137,6 +137,11 @@ pp.execute_interactively()
   It prints the PowerShell command. Use a trusted
   destination such as `r"$env:USERPROFILE\.wezterm.lua"`. The helper checks
   the existing link and leaves creation to the user.
+- `pp.files.patch_if_exists(dst, marker="...", src="snippet", need=[task])`
+  offers **patch** under the target filename. Supply a snippet from the source
+  root with `src` or pass inline `text`. The patch goes after the marker unless
+  `before=True`. Already applied patches show ✓. If the target is still missing
+  after prerequisites run, the action skips it. A missing marker raises `ValueError`.
 - `append_once` and `inject` edit files immediately. Wrap them in a callable
   when offering them as picker actions.
 

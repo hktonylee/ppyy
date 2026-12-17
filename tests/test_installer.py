@@ -515,3 +515,52 @@ def test_windows_link_preview(tmp_path, monkeypatch, capsys):
         r"""PowerShell: New-Item -ItemType SymbolicLink -Path "$env:USERPROFILE\config" -Value 'C:/user''s home/config'"""
         "\n"
     )
+
+
+def test_patch_if_exists_after_prerequisite(tmp_path, monkeypatch):
+    monkeypatch.setattr(ppyy, "_setups", {})
+    home = tmp_path / "home"
+    home.mkdir()
+    files.configure(root=tmp_path, home=home)
+    target = home / "config"
+    (tmp_path / "snippet").write_text("settings\n")
+    calls = []
+
+    @ppyy.setup("profile", section="Tools")
+    def create():
+        calls.append("create")
+        target.write_text("marker\n")
+
+    task = files.patch_if_exists(
+        "config", marker="marker", src="snippet", need=[create], section="Tools"
+    )
+    assert ppyy._key(task) == "Tools / config"
+    ppyy.execute(task)
+    ppyy.execute(task)
+    assert calls == ["create"]
+    assert target.read_text() == "marker\nsettings\n"
+
+
+def test_patch_if_exists_rechecks_target(catalog):
+    plan, actions, source = catalog
+    plan.patch_if_exists(
+        "source", marker="sample", text="before", before=True, section="Tools"
+    )
+    row = actions["source"]
+    assert not row["done"]()
+    source.unlink()
+    row["patch"]()
+    assert not source.exists()
+    source.write_text("other")
+    with pytest.raises(ValueError, match="Missing sample"):
+        row["patch"]()
+    source.write_text("sample\n")
+    row["patch"]()
+    assert source.read_text() == "before\nsample\n"
+    assert row["done"]()
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"src": "snippet", "text": "inline"}])
+def test_patch_if_exists_requires_one_source(kwargs):
+    with pytest.raises(ValueError, match="exactly one"):
+        files.patch_if_exists("config", marker="marker", section="Tools", **kwargs)

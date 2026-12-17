@@ -306,6 +306,37 @@ class _Files:
             **actions,
         )
 
+    def patch_if_exists(
+        self,
+        dst: _Path,
+        *,
+        marker: str,
+        src: Optional[_Path] = None,
+        text: Optional[str] = None,
+        before: bool = False,
+        section: Optional[str] = None,
+        need: Sequence[Optional[Task]] = (),
+    ) -> Optional[Task]:
+        """Offer a patch for a file that prerequisites may create."""
+        if src is not None and text is None:
+            snippet = (self.root / src).read_text()
+        elif text is not None and src is None:
+            snippet = text
+        else:
+            raise ValueError("Provide exactly one of src or text")
+        target = self.home / dst
+
+        def done() -> bool:
+            return target.exists() and snippet.rstrip() in target.read_text()
+
+        def patch() -> None:
+            if target.exists():
+                inject(target, marker, snippet, before)
+
+        return file_item(
+            target.name, section=section, done=done, need=need, patch=patch
+        )
+
     def copy_sample(
         self,
         src: Optional[_Path] = None,
@@ -388,3 +419,4 @@ link = _files.link
 windows_link = _files.windows_link
 hardlink = _files.hardlink
 copy_sample = _files.copy_sample
+patch_if_exists = _files.patch_if_exists
