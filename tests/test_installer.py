@@ -10,7 +10,7 @@ from ppyy import files, item, packages, platform
 
 
 def test_item_restores_script_keys(monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr(ppyy, "_rules", {})
+    monkeypatch.setattr(ppyy, "_setups", {})
     monkeypatch.setattr("sys.stdin.isatty", lambda: False)
     monkeypatch.setattr("builtins.input", lambda prompt: "y")
     calls = []
@@ -206,13 +206,13 @@ def test_directories_and_links(catalog):
 
 @pytest.mark.parametrize("directory", [False, True])
 def test_symlink_completion_is_live(tmp_path, monkeypatch, directory):
-    monkeypatch.setattr(ppyy, "_rules", {})
+    monkeypatch.setattr(ppyy, "_setups", {})
     source = tmp_path / "source"
     source.mkdir() if directory else source.touch()
     target = tmp_path / "link"
     files.Files(tmp_path, tmp_path).link("Config", source, "link")
-    task = next(task for task, rule in ppyy._rules.items() if rule.optional)
-    (done,) = ppyy._rules[task].completion_checks
+    task = next(task for task, spec in ppyy._setups.items() if spec.optional)
+    (done,) = ppyy._setups[task].done_when
     assert not done({})
     target.symlink_to("source")
     assert done({})

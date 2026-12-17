@@ -9,7 +9,7 @@ from ppyy import execute, execute_interactively, predicate
 @pytest.fixture(autouse=True)
 def isolated_tasks(monkeypatch, tmp_path):
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
-    monkeypatch.setattr(ppyy, "_rules", {})
+    monkeypatch.setattr(ppyy, "_setups", {})
 
 
 def test_setup_guards_registration_at_call_time(monkeypatch):
@@ -22,10 +22,10 @@ def test_setup_guards_registration_at_call_time(monkeypatch):
     assert tools.__name__ == "tools"
     monkeypatch.setattr("sys.platform", "linux")
     tools()
-    assert not ppyy._rules
+    assert not ppyy._setups
     monkeypatch.setattr("sys.platform", "darwin")
     tools()
-    assert [task.__name__ for task in ppyy._rules] == ["brew"]
+    assert [task.__name__ for task in ppyy._setups] == ["brew"]
 
 
 def test_setup_guards_zero_argument_generator(monkeypatch):
@@ -45,7 +45,7 @@ def test_setup_guards_zero_argument_generator(monkeypatch):
     monkeypatch.setattr("sys.platform", "darwin")
     assert list(settings()) == ["first", "second"]
     assert calls == ["read"]
-    assert not ppyy._rules
+    assert not ppyy._setups
 
 
 @predicate
@@ -99,7 +99,7 @@ def test_setup_registration_combines_groups_and_respects_veto():
     allowed()
     blocked()
     assert calls == ["allowed"]
-    assert not ppyy._rules
+    assert not ppyy._setups
 
 
 @pytest.mark.parametrize("platform", ["linux", "macos", "other"])
@@ -164,7 +164,7 @@ def test_failure_stops_execution():
         execute(app)
 
 
-def test_invalid_rules():
+def test_invalid_setups():
     with pytest.raises(ValueError, match="at least one"):
         ppyy.setup(need_first=[])
 

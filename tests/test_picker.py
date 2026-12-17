@@ -12,7 +12,7 @@ from ppyy._picker import Row, pick
 @pytest.fixture
 def terminal(tmp_path, monkeypatch):
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
-    monkeypatch.setattr(ppyy, "_rules", {})
+    monkeypatch.setattr(ppyy, "_setups", {})
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("sys.stdout.isatty", lambda: True)
     screen = Mock()
