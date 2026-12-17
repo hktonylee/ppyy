@@ -23,31 +23,25 @@ def name_row(task: "ppyy.Task", section: str, label: str) -> None:
     )
 
 
-def skip(ctx: "ppyy.Context") -> None:
+def skip() -> None:
     """Leave an optional action out of this run."""
 
 
 _name(skip, "skip", "skip")
 
 
-def alternative(key: str, name: str, action: Action) -> "ppyy.Task":
-    return action_task(key, name, lambda ctx: action())
-
-
 def action_row(key: str, label: str) -> "ppyy.Task":
-    def row(ctx: "ppyy.Context") -> None:
+    def row() -> None:
         pass
 
     _name(row, label, key)
     return row
 
 
-def action_task(
-    key: str, name: str, action: Callable[["ppyy.Context"], object]
-) -> "ppyy.Task":
-    def perform(ctx: "ppyy.Context") -> None:
+def action_task(key: str, name: str, action: Action) -> "ppyy.Task":
+    def perform() -> None:
         print(f"{key} → {name}", flush=True)
-        action(ctx)
+        action()
 
     _name(perform, name, name)
     return perform
@@ -67,7 +61,7 @@ def item(
         return None
     options = []
     for name, action in actions.items():
-        option = alternative(f"{section} / {label}", name, action)
+        option = action_task(f"{section} / {label}", name, action)
         if action_needs and name in action_needs:
             ppyy.setup(need=[action_needs[name]])(option)
         options.append(option)
@@ -77,5 +71,5 @@ def item(
         label,
         need=need,
         need_first=options,
-        done_when=done if callable(done) or done is None else lambda ctx: bool(done),
+        done_when=done if callable(done) or done is None else lambda: bool(done),
     )(action_row(f"{section} / {label}", label))

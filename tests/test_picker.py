@@ -25,21 +25,21 @@ def terminal(tmp_path, monkeypatch):
 def test_tree_edit_quit_resume_and_run(terminal, quit_key):
     calls = []
 
-    def pip(ctx):
+    def pip():
         calls.append("pip")
 
-    def brew(ctx):
+    def brew():
         calls.append("brew")
 
-    def shell(ctx):
+    def shell():
         calls.append("shell")
 
     @ppyy.setup(need_first=[brew, shell], ask=True)
-    def uv(ctx):
+    def uv():
         calls.append("uv")
 
     @ppyy.setup(need_first=[pip, uv], ask=True)
-    def app(ctx):
+    def app():
         calls.append("app")
 
     terminal.getch.side_effect = [
@@ -64,14 +64,14 @@ def test_tree_edit_quit_resume_and_run(terminal, quit_key):
 def test_save_without_executing(terminal, tmp_path):
     state = tmp_path / "choices"
 
-    def first(ctx):
+    def first():
         pytest.fail()
 
-    def second(ctx):
+    def second():
         pytest.fail()
 
     @ppyy.setup(need_first=[first, second], ask=True)
-    def tool(ctx):
+    def tool():
         pytest.fail()
 
     terminal.getch.side_effect = [ord("s"), ord("q")]
@@ -83,8 +83,8 @@ def test_save_without_executing(terminal, tmp_path):
 
 
 def test_all_done(terminal):
-    @ppyy.setup(done_when=lambda ctx: True)
-    def done(ctx):
+    @ppyy.setup(done_when=lambda: True)
+    def done():
         pytest.fail()
 
     terminal.getch.side_effect = [10]
@@ -133,26 +133,26 @@ def test_scrolling_and_resize(terminal):
 def test_section_toggle_mixed_resume_and_override(terminal):
     calls = []
 
-    @ppyy.setup(done_when=lambda ctx: True)
-    def skip(ctx):
+    @ppyy.setup(done_when=lambda: True)
+    def skip():
         pytest.fail()
 
-    def first(ctx):
+    def first():
         calls.append("first")
 
-    def other(ctx):
+    def other():
         calls.append("other")
 
     @ppyy.setup(need_first=[skip, first, other], ask=True, section="Tools")
-    def one(ctx):
+    def one():
         pass
 
     @ppyy.setup(need_first=[skip, first], ask=True, section="Tools")
-    def two(ctx):
+    def two():
         pass
 
     @ppyy.setup(need_first=[skip, other], ask=True, section="Elsewhere")
-    def unrelated(ctx):
+    def unrelated():
         pass
 
     terminal.getch.side_effect = [
@@ -187,18 +187,18 @@ def test_section_toggle_mixed_resume_and_override(terminal):
 
 
 def test_section_omits_unavailable_off_option(terminal):
-    @ppyy.setup(enabled=lambda ctx: False)
-    def unavailable(ctx):
+    @ppyy.setup(enabled=lambda: False)
+    def unavailable():
         pytest.fail()
 
-    def first(ctx):
+    def first():
         pass
 
-    def second(ctx):
+    def second():
         pass
 
     @ppyy.setup(need_first=[unavailable, first, second], section="Tools", ask=True)
-    def task(ctx):
+    def task():
         pass
 
     terminal.getch.side_effect = [ord("q")]
@@ -209,18 +209,18 @@ def test_section_omits_unavailable_off_option(terminal):
 def test_selected_action_hidden_but_prerequisite_visible(terminal):
     calls = []
 
-    def setup(ctx):
+    def setup():
         calls.append("setup")
 
     @ppyy.setup(need_first=[setup])
-    def brew(ctx):
+    def brew():
         calls.append("brew")
 
-    def cargo(ctx):
+    def cargo():
         pytest.fail()
 
     @ppyy.setup(need_first=[brew, cargo], ask=True)
-    def just(ctx):
+    def just():
         calls.append("just")
 
     terminal.getch.side_effect = [10]
@@ -307,21 +307,21 @@ def test_page_keys_follow_terminal_resize(terminal):
 def test_section_toggle_controls_packages_and_files(terminal):
     calls = []
 
-    def skip(ctx):
+    def skip():
         pass
 
-    def package(ctx):
+    def package():
         calls.append("package")
 
-    def link(ctx):
+    def link():
         calls.append("link")
 
     @ppyy.setup(need_first=[skip, package], ask=True, section="Tools")
-    def tool(ctx):
+    def tool():
         pass
 
     @ppyy.setup(need_first=[skip, link], ask=True, section="Tools")
-    def config(ctx):
+    def config():
         pass
 
     terminal.getch.side_effect = [curses.KEY_RIGHT, 10]
@@ -352,32 +352,32 @@ def test_completion_column_and_section_toggle(terminal):
     calls = []
     check = Mock(return_value=True)
 
-    def skip(ctx):
+    def skip():
         pass
 
-    def install(ctx):
+    def install():
         calls.append("install")
 
     @ppyy.setup(done_when=check, need_first=[skip, install], ask=True, section="Tools")
-    def installed(ctx):
+    def installed():
         pytest.fail()
 
     @ppyy.setup(
-        done_when=lambda ctx: False,
+        done_when=lambda: False,
         need_first=[skip, install],
         ask=True,
         section="Tools",
     )
-    def pending(ctx):
+    def pending():
         calls.append("pending")
 
     @ppyy.setup(
-        done_when=lambda ctx: True,
+        done_when=lambda: True,
         need_first=[skip, install],
         ask=True,
         section="Complete",
     )
-    def finished(ctx):
+    def finished():
         pytest.fail()
 
     terminal.getch.side_effect = [curses.KEY_RIGHT, 10]
@@ -388,16 +388,16 @@ def test_completion_column_and_section_toggle(terminal):
     assert lines[3].strip() == "Complete"
     assert lines[4].split() == ["finished", "✓"]
     assert calls == ["install", "pending"]
-    check.assert_called_once_with({})
+    check.assert_called_once_with()
 
 
 def test_completed_prerequisite_is_visible(terminal):
-    @ppyy.setup(done_when=lambda ctx: True)
-    def ready(ctx):
+    @ppyy.setup(done_when=lambda: True)
+    def ready():
         pytest.fail()
 
     @ppyy.setup(need_first=[ready])
-    def parent(ctx):
+    def parent():
         pass
 
     terminal.getch.side_effect = [10]
@@ -426,17 +426,19 @@ def test_completed_row_preserves_choice_until_needed_again(terminal, tmp_path):
     calls = []
     state = tmp_path / "state.yaml"
 
-    @ppyy.setup("Tools", "tool", action="install", done_when=lambda ctx: ctx["done"])
-    def tool(ctx):
+    @ppyy.setup("Tools", "tool", action="install", done_when=lambda: done)
+    def tool():
         calls.append("installed")
 
     terminal.getch.side_effect = [curses.KEY_RIGHT, 10]
-    execute_interactively({"done": False}, state_path=state)
+    done = False
+    execute_interactively(state_path=state)
     assert calls == ["installed"]
 
     terminal.reset_mock()
     terminal.getch.side_effect = [curses.KEY_DOWN, curses.KEY_RIGHT, 10]
-    execute_interactively({"done": True}, state_path=state)
+    done = True
+    execute_interactively(state_path=state)
     lines = [call[0][2] for call in terminal.addstr.call_args_list]
     assert lines[0].split() == [">", "Tools"]
     assert lines[1].split() == ["tool", "✓"]
@@ -444,17 +446,18 @@ def test_completed_row_preserves_choice_until_needed_again(terminal, tmp_path):
     assert ppyy.load(state) == {"Tools / tool": "install"}
 
     terminal.getch.side_effect = [10]
-    execute_interactively({"done": False}, state_path=state)
+    done = False
+    execute_interactively(state_path=state)
     assert calls == ["installed", "installed"]
 
 
 def test_completed_choice_does_not_evaluate_or_run_installers(terminal):
-    @ppyy.setup(enabled=lambda ctx: pytest.fail())
-    def installer(ctx):
+    @ppyy.setup(enabled=lambda: pytest.fail())
+    def installer():
         pytest.fail()
 
-    @ppyy.setup(done_when=lambda ctx: True, need_first=[installer], ask=True)
-    def tool(ctx):
+    @ppyy.setup(done_when=lambda: True, need_first=[installer], ask=True)
+    def tool():
         pytest.fail()
 
     terminal.getch.side_effect = [curses.KEY_RIGHT, 10]
@@ -465,30 +468,30 @@ def test_completed_choice_does_not_evaluate_or_run_installers(terminal):
 def test_nested_sections(terminal):
     calls = []
 
-    def skip(ctx):
+    def skip():
         pass
 
     def install(name):
-        return lambda ctx: calls.append(name)
+        return lambda: calls.append(name)
 
     @ppyy.setup(
         need_first=[skip, install("first")], ask=True, section="Tools / Python / CLI"
     )
-    def first(ctx):
+    def first():
         pass
 
     @ppyy.setup(need_first=[skip, install("second")], ask=True, section="Tools/Rust")
-    def second(ctx):
+    def second():
         pass
 
     @ppyy.setup(
         need_first=[skip, install("third")], ask=True, section="Tools/Python/CLI"
     )
-    def third(ctx):
+    def third():
         pass
 
     @ppyy.setup(need_first=[skip, install("fourth")], ask=True, section="Other/Python")
-    def fourth(ctx):
+    def fourth():
         pass
 
     terminal.getmaxyx.return_value = (14, 80)
@@ -515,28 +518,28 @@ def test_nested_sections(terminal):
 
 def test_empty_section_component(terminal):
     with pytest.raises(ValueError, match="Section names cannot be empty"):
-        ppyy.setup(need_first=[lambda ctx: None], ask=True, section="Tools//Python")
+        ppyy.setup(need_first=[lambda: None], ask=True, section="Tools//Python")
 
 
 def test_setup_shows_choices_as_siblings(terminal):
     calls = []
 
-    def brew(ctx):
+    def brew():
         calls.append("brew")
 
-    def cargo(ctx):
+    def cargo():
         calls.append("cargo")
 
     @ppyy.setup(need_first=[brew, cargo], ask=True)
-    def first(ctx):
+    def first():
         calls.append("first")
 
     @ppyy.setup(need_first=[brew, cargo], ask=True)
-    def second(ctx):
+    def second():
         calls.append("second")
 
     @ppyy.setup(need=[first, second])
-    def tools(ctx):
+    def tools():
         calls.append("tools")
 
     terminal.getch.side_effect = [curses.KEY_DOWN, curses.KEY_RIGHT, 10]
@@ -563,10 +566,10 @@ def test_declarative_dependencies_are_editable_and_saved(terminal, tmp_path):
         "app",
         action="install",
         need=[manager],
-        enabled_all=[lambda ctx: ctx["enabled"]],
-        done_when=lambda ctx: False,
+        enabled_all=[lambda: True],
+        done_when=lambda: False,
     )
-    def app(ctx):
+    def app():
         calls.append("app")
 
     terminal.getch.side_effect = [curses.KEY_DOWN] * 3 + [
@@ -574,7 +577,7 @@ def test_declarative_dependencies_are_editable_and_saved(terminal, tmp_path):
         ord("s"),
         27,
     ]
-    execute_interactively({"enabled": True}, state_path=state)
+    execute_interactively(state_path=state)
     assert not calls
     lines = [call[0][2] for call in terminal.addstr.call_args_list[-5:]]
     assert "manager" in lines[1] and "[first]" in lines[1]
@@ -582,10 +585,10 @@ def test_declarative_dependencies_are_editable_and_saved(terminal, tmp_path):
     assert ppyy.load(state) == {"Tools / manager": "first", "Apps / app": "install"}
 
     terminal.getch.side_effect = [curses.KEY_DOWN, curses.KEY_RIGHT, 10]
-    execute_interactively({"enabled": True}, state_path=state)
+    execute_interactively(state_path=state)
     assert calls == ["second", "app"]
     terminal.getch.side_effect = [curses.KEY_LEFT, 10]
-    execute_interactively({"enabled": True}, state_path=state)
+    execute_interactively(state_path=state)
     assert calls == ["second", "app"]
     assert set(ppyy.load(state).values()) == {"skip"}
 
@@ -604,7 +607,7 @@ def test_switching_manager_releases_only_automatic_dependencies(
         calls.append("rust")
 
     @ppyy.setup("Tools")
-    def python(ctx):
+    def python():
         calls.append("python")
 
     package(
@@ -632,18 +635,16 @@ def test_switching_manager_releases_only_automatic_dependencies(
 def test_satisfied_prerequisites_and_disabled_actions(terminal):
     calls = []
 
-    @ppyy.setup(section="Tools", done_when=lambda ctx: True)
-    def installed(ctx):
+    @ppyy.setup(section="Tools", done_when=lambda: True)
+    def installed():
         pytest.fail()
 
-    @ppyy.setup(
-        section="Tools", enabled=lambda ctx: False, done_when=lambda ctx: pytest.fail()
-    )
-    def disabled(ctx):
+    @ppyy.setup(section="Tools", enabled=lambda: False, done_when=lambda: pytest.fail())
+    def disabled():
         pytest.fail()
 
     @ppyy.setup(section="Tools", need=[installed])
-    def tool(ctx):
+    def tool():
         calls.append("tool")
 
     terminal.getch.side_effect = [curses.KEY_RIGHT, 10]
@@ -657,11 +658,11 @@ def test_numbered_prerequisite_confirmation(terminal, monkeypatch, tmp_path, cap
     calls = []
 
     @ppyy.setup(section="Tools", action="install")
-    def manager(ctx):
+    def manager():
         calls.append("manager")
 
     @ppyy.setup(section="Tools", need=[manager])
-    def tool(ctx):
+    def tool():
         calls.append("tool")
 
     for answers in ([""], ["1", "2", "n"], ["y"]):
@@ -697,11 +698,11 @@ def test_completion_after_review_skips_selected_branch(terminal, tmp_path):
     state = tmp_path / "state.yaml"
     ready = False
 
-    def install(ctx):
+    def install():
         pytest.fail("the selected installer is no longer needed")
 
-    @ppyy.setup("Tools", "tool", done_when=lambda ctx: ready, need_first=[install])
-    def tool(ctx):
+    @ppyy.setup("Tools", "tool", done_when=lambda: ready, need_first=[install])
+    def tool():
         pytest.fail("the task is already complete")
 
     def keys():
@@ -773,23 +774,23 @@ def test_grouped_actions_switch_prerequisites_and_resume(terminal, tmp_path):
     state = tmp_path / "state.yaml"
 
     @ppyy.setup("Tools", "cargo", action="install")
-    def cargo(ctx):
+    def cargo():
         calls.append("cargo")
 
     @ppyy.setup("Tools", "brew", action="install")
-    def brew(ctx):
+    def brew():
         calls.append("brew")
 
     @ppyy.setup("Tools", "hyperfine", action="cargo", need=[cargo])
-    def via_cargo(ctx):
+    def via_cargo():
         calls.append("via cargo")
 
     @ppyy.setup("Tools", "hyperfine", action="brew", need=[brew])
-    def via_brew(ctx):
-        calls.append(ctx["message"])
+    def via_brew():
+        calls.append("via brew")
 
-    @ppyy.setup("Tools", "hyperfine", action="apt", enabled=lambda ctx: False)
-    def via_apt(ctx):
+    @ppyy.setup("Tools", "hyperfine", action="apt", enabled=lambda: False)
+    def via_apt():
         pytest.fail()
 
     terminal.getch.side_effect = [curses.KEY_DOWN] * 3 + [
@@ -810,7 +811,7 @@ def test_grouped_actions_switch_prerequisites_and_resume(terminal, tmp_path):
         "Tools / hyperfine": "brew",
     }
     terminal.getch.side_effect = [10]
-    execute_interactively({"message": "via brew"}, state_path=state)
+    execute_interactively(state_path=state)
     assert calls == ["brew", "via brew"]
     ppyy.execute(via_cargo)
     assert calls[-2:] == ["cargo", "via cargo"]
@@ -823,23 +824,25 @@ def test_grouped_action_completion_and_disabled_paths(terminal):
         "Tools",
         "app",
         action="disabled",
-        disabled=lambda ctx: True,
-        done_when=lambda ctx: pytest.fail(),
+        disabled=lambda: True,
+        done_when=lambda: pytest.fail(),
     )
-    def disabled(ctx):
+    def disabled():
         pytest.fail()
 
-    @ppyy.setup("Tools", "app", action="local", done_when=lambda ctx: ctx["done"])
+    @ppyy.setup("Tools", "app", action="local", done_when=lambda: done)
     def local():
         calls.append("local")
 
     @ppyy.setup("Tools", "app", action="unavailable", need=[None])
-    def unavailable(ctx):
+    def unavailable():
         pytest.fail()
 
     terminal.getch.side_effect = [curses.KEY_RIGHT, 10, 10]
-    execute_interactively({"done": False})
-    execute_interactively({"done": True})
+    done = False
+    execute_interactively()
+    done = True
+    execute_interactively()
     assert calls == ["local"]
     lines = [call[0][2].split() for call in terminal.addstr.call_args_list]
     assert lines[1] == ["app", "[skip]", "local"]
@@ -849,22 +852,19 @@ def test_grouped_action_completion_and_disabled_paths(terminal):
 def test_grouped_action_as_prerequisite(terminal):
     calls = []
 
-    def prepare(ctx):
-        ctx["ready"] = True
+    def prepare():
         calls.append("prepare")
 
     @ppyy.setup("Tools", "tool", action="first", need=[prepare])
-    def first(ctx):
+    def first():
         pytest.fail()
 
-    @ppyy.setup(
-        "Tools", "tool", action="second", done_when=lambda ctx: ctx.get("ready")
-    )
-    def second(ctx):
+    @ppyy.setup("Tools", "tool", action="second", done_when=lambda: "prepare" in calls)
+    def second():
         pytest.fail()
 
     @ppyy.setup("Tools", "app", need=[second])
-    def app(ctx):
+    def app():
         calls.append("app")
 
     terminal.getch.side_effect = [

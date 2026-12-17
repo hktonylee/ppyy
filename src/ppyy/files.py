@@ -248,7 +248,7 @@ class Files:
         file_item(
             section,
             str(path),
-            done=lambda ctx: linked_source() is not None,
+            done=lambda: linked_source() is not None,
             need=self._parent(target),
             **actions,
         )

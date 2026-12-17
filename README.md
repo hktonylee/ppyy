@@ -17,9 +17,9 @@ from ppyy.platform import is_linux, is_macos
 
 @setup(
     "Tools", "uv", action="install",
-    done_when=lambda ctx: which("uv") is not None,
+    done_when=lambda: which("uv") is not None,
 )
-def install_uv(ctx):
+def install_uv():
     print("Install uv")
 
 
@@ -27,9 +27,9 @@ def install_uv(ctx):
     "Tools/Python", "IPython", action="uv",
     need=[install_uv],
     enabled_any=[is_linux, is_macos],
-    done_when=lambda ctx: which("ipython") is not None,
+    done_when=lambda: which("ipython") is not None,
 )
-def install_ipython(ctx):
+def install_ipython():
     print("Install IPython with uv")
 
 
@@ -58,7 +58,7 @@ from ppyy.packages import package
 from ppyy.platform import is_macos
 
 
-@setup(enabled=is_macos)
+@setup(helper=True, enabled=is_macos)
 def mac_tools():
     package("Tools/CLI", "gsed", brew="gnu-sed")
 
@@ -92,11 +92,9 @@ execute_interactively()
 - `ppyy.platform` provides `is_macos`, `is_linux`, `is_ubuntu` and `is_wsl`. Call them directly
   or pass them to `@setup`. Use `is_ubuntu(before="24.04")` to match known Ubuntu
   releases strictly older than 24.04.
-- On a zero-argument helper with only availability conditions, `@setup` checks conditions with an
-  empty context each time you call it. A failed check skips the entire body.
-  A zero-argument generator checks conditions when iteration starts and
-  yields nothing if disabled. On a task taking `ctx`, the resolver checks
-  conditions during planning.
+- Use `@setup(helper=True, enabled=is_macos)` for a registration helper.
+  Conditions are checked each time you call it. Generator functions are
+  automatically treated as helpers and yield nothing when disabled.
 - `Files(root, home)` resolves sources under `root` and destinations under
   `home`. You can also import `directory`, `link`, `hardlink` and `copy_sample`
   from `ppyy.files` for the default working directory and home directory.
@@ -131,7 +129,7 @@ overwrite an existing backup.
 
 ## Declaring tasks
 
-Use `@setup()` for an unconditional task taking `ctx`. Pass
+Use `@setup()` for an unconditional task. Pass
 `section` and `label` as the first two arguments. All other options are
 keyword-only.
 
@@ -143,7 +141,7 @@ keyword-only.
   `@setup("Tools", "Editor", action="install")` names the row and replaces **run**.
   Repeat the section and label with different action names to offer multiple choices.
   Use `need_first` on a separate row when a function must run after a chosen prerequisite.
-- `done_when=check` marks the task complete when `check(ctx)` returns true.
+- `done_when=check` marks the task complete when `check()` returns true.
   Use `enabled`, `disabled` and their group forms for availability.
 
 ```python
@@ -151,17 +149,17 @@ from ppyy import execute_interactively, setup
 
 
 @setup("Tools", "uv", action="install")
-def install_uv(ctx):
+def install_uv():
     print("Install uv")
 
 
 @setup("Tools", "Editor", action="uv", need=[install_uv])
-def via_uv(ctx):
+def via_uv():
     print("Install with uv")
 
 
 @setup("Tools", "Editor", action="pip")
-def via_pip(ctx):
+def via_pip():
     print("Install with pip")
 
 
@@ -217,7 +215,7 @@ finds **hyperfine** under **Extended**. Use ↑/↓ to cycle matches.
 **Enter** accepts the highlighted row without running anything. **Esc**
 returns to your original position.
 
-With `@setup(done_when=check)`, a true result from `check(ctx)` marks the task as
+With `@setup(done_when=check)`, a true result from `check()` marks the task as
 complete. During execution, ppyy checks again before running each prerequisite,
 the selected installer, and the task itself. If an earlier step has completed
 the task, ppyy skips its remaining work and continues with the plan.
@@ -233,7 +231,7 @@ Use `enabled` and `disabled` for single predicates. Each nonempty
 match. A true `disabled`, any match in `disabled_any`, or every predicate
 matching in a nonempty `disabled_all` vetoes the function. Empty groups
 have no effect.
-Predicates and tasks share one dictionary, optionally supplied as `ctx`.
+Tasks and predicates take no arguments. Use closures to share local state.
 
 For unattended use, import `execute` from `ppyy` and call `execute(install_ipython)`. This takes the first
 eligible path even for `ask=True` and ignores saved interactive answers.
@@ -256,8 +254,8 @@ separately and request confirmation if dependencies add actions.
 Each answer is saved atomically in a private directory under the system temp
 directory, keyed by user and script path. Use stable, unique function names.
 Restarting restores still-eligible answers. Execution starts from the beginning
-after confirmation in the terminal. Make installers safe to rerun. Context and step
-completion are not saved. Success clears the file. To discard pending answers,
+after confirmation in the terminal. Make installers safe to rerun. Step completion
+is not saved. Success clears the file. To discard pending answers,
 run `from ppyy._decisions import decision_path` and
 `if decision_path().exists(): decision_path().unlink()` inside the installer before planning.
 

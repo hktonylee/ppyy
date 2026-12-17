@@ -1,3 +1,4 @@
+import sys
 from unittest.mock import patch
 
 import pytest
@@ -15,7 +16,7 @@ def isolated_tasks(monkeypatch, tmp_path):
 def test_setup_guards_registration_at_call_time(monkeypatch):
     from ppyy.platform import is_macos
 
-    @ppyy.setup(enabled=is_macos)
+    @ppyy.setup(helper=True, enabled=is_macos)
     def tools():
         ppyy.item("Basic", "brew", install=lambda: None)
 
@@ -49,13 +50,13 @@ def test_setup_guards_zero_argument_generator(monkeypatch):
 
 
 @predicate
-def unix(ctx):
-    return ctx["os"] in ("linux", "macos")
+def unix():
+    return sys.platform in ("linux", "macos")
 
 
 @predicate
-def macos(ctx):
-    return ctx["os"] == "macos"
+def macos():
+    return sys.platform == "macos"
 
 
 @pytest.mark.parametrize(
@@ -71,28 +72,31 @@ def test_setup_groups(condition, expected):
     calls = []
 
     @ppyy.setup(**{condition: [unix, macos]})
-    def task(ctx):
-        calls.append(ctx["os"])
+    def task():
+        calls.append(sys.platform)
 
     for system in ("linux", "macos", "other"):
-        execute_interactively({"os": system})
+        with patch("sys.platform", system):
+            execute_interactively()
     assert calls == expected
 
 
 def test_setup_registration_combines_groups_and_respects_veto():
     calls = []
 
-    def yes(ctx):
+    def yes():
         return True
 
-    def no(ctx):
+    def no():
         return False
 
-    @ppyy.setup(enabled_all=[yes], enabled_any=[no, yes], disabled_all=[yes, no])
+    @ppyy.setup(
+        helper=True, enabled_all=[yes], enabled_any=[no, yes], disabled_all=[yes, no]
+    )
     def allowed():
         calls.append("allowed")
 
-    @ppyy.setup(enabled=yes, disabled_any=[no, yes])
+    @ppyy.setup(helper=True, enabled=yes, disabled_any=[no, yes])
     def blocked():
         pytest.fail()
 
@@ -107,57 +111,56 @@ def test_ordered_nested_paths(platform):
     calls = []
 
     @ppyy.setup(enabled=macos)
-    def brew(ctx):
+    def brew():
         calls.append("macos")
 
     @ppyy.setup(enabled=unix, disabled=macos)
-    def shell(ctx):
+    def shell():
         calls.append("linux")
 
     @ppyy.setup(need_first=[brew, shell])
-    def uv(ctx):
+    def uv():
         calls.append("uv")
-        ctx["ready"] = True
 
-    def pip(ctx):
+    def pip():
         calls.append("pip")
 
     @ppyy.setup(need_first=[uv, pip])
-    def ipython(ctx):
-        assert ctx is state
+    def ipython():
         calls.append("ipython")
 
-    state = {"os": platform}
-    execute(ipython, state)
+    with patch("sys.platform", platform):
+        execute(ipython)
     if platform == "other":
         assert calls == ["pip", "ipython"]
     else:
         assert calls == [platform, "uv", "ipython"]
-        assert state["ready"]
 
 
 def test_no_path():
     @ppyy.setup(enabled_any=[macos, unix])
-    def python(ctx):
+    def python():
         pytest.fail()
 
     @ppyy.setup(need_first=[python])
-    def app(ctx):
+    def app():
         pytest.fail()
 
-    with pytest.raises(ValueError, match="No eligible path for app"):
-        execute(app, {"os": "other"})
+    with patch("sys.platform", "other"), pytest.raises(
+        ValueError, match="No eligible path for app"
+    ):
+        execute(app)
 
 
 def test_failure_stops_execution():
-    def fail(ctx):
+    def fail():
         raise RuntimeError("install failed")
 
-    def fallback(ctx):
+    def fallback():
         pytest.fail()
 
     @ppyy.setup(need_first=[fail, fallback])
-    def app(ctx):
+    def app():
         pytest.fail()
 
     with pytest.raises(RuntimeError, match="install failed"):
@@ -165,11 +168,14 @@ def test_failure_stops_execution():
 
 
 def test_invalid_setups():
+    with pytest.raises(ValueError, match="Helpers"):
+        ppyy.setup("Tools", helper=True)(lambda: None)
+
     with pytest.raises(ValueError, match="at least one"):
         ppyy.setup(need_first=[])
 
     @ppyy.setup()
-    def app(ctx):
+    def app():
         pass
 
     ppyy.setup(need_first=[app])(app)
@@ -183,30 +189,30 @@ def test_plan_all_roots_before_running_shared_dependency(capsys):
     calls = []
 
     @ppyy.setup(enabled=macos)
-    def hidden(ctx):
+    def hidden():
         pytest.fail()
 
     @ppyy.setup()
-    def first(ctx):
+    def first():
         calls.append("first")
 
-    def fallback(ctx):
+    def fallback():
         pytest.fail()
 
     @ppyy.setup(enabled_any=[macos, unix])
-    def dependency(ctx):
+    def dependency():
         calls.append("dependency")
 
     @ppyy.setup(need_first=[fallback, dependency], ask=True)
-    def shared(ctx):
+    def shared():
         calls.append("shared")
 
     @ppyy.setup(need_first=[shared])
-    def second(ctx):
+    def second():
         calls.append("second")
 
     @ppyy.setup(need_first=[shared])
-    def third(ctx):
+    def third():
         calls.append("third")
 
     answers = iter(["bad", "0", "3", " 2 "])
@@ -215,8 +221,8 @@ def test_plan_all_roots_before_running_shared_dependency(capsys):
         assert not calls
         return next(answers)
 
-    with patch("builtins.input", side_effect=answer):
-        execute_interactively({"os": "linux"})
+    with patch("sys.platform", "linux"), patch("builtins.input", side_effect=answer):
+        execute_interactively()
     assert calls == ["first", "dependency", "shared", "second", "third"]
     assert capsys.readouterr().out.splitlines() == [
         "1. fallback",
@@ -227,8 +233,8 @@ def test_plan_all_roots_before_running_shared_dependency(capsys):
 
 @pytest.mark.parametrize("answer", ["", EOFError()])
 def test_cancel(answer):
-    @ppyy.setup(need_first=[lambda ctx: None, lambda ctx: None], ask=True)
-    def task(ctx):
+    @ppyy.setup(need_first=[lambda: None, lambda: None], ask=True)
+    def task():
         pytest.fail()
 
     with patch("builtins.input", side_effect=[answer]):
@@ -243,20 +249,20 @@ def test_no_roots(capsys):
 def test_interrupted_planning_and_execution():
     calls = []
 
-    def a(ctx):
+    def a():
         pytest.fail()
 
-    def b(ctx):
+    def b():
         calls.append("b")
 
     @ppyy.setup(need_first=[a, b], ask=True)
-    def inner(ctx):
+    def inner():
         calls.append("inner")
 
     @ppyy.setup(need_first=[a, inner], ask=True)
-    def outer(ctx):
+    def outer():
         calls.append("outer")
-        if ctx.get("stop"):
+        if calls.count("outer") == 1:
             raise KeyboardInterrupt
 
     with patch("builtins.input", side_effect=["2", ""]):
@@ -264,7 +270,7 @@ def test_interrupted_planning_and_execution():
     assert calls == []
 
     with patch("builtins.input", side_effect=["2"]), pytest.raises(KeyboardInterrupt):
-        execute_interactively({"stop": True})
+        execute_interactively()
     assert calls == ["b", "inner", "outer"]
     assert ppyy.decision_path().exists()
 
@@ -278,39 +284,43 @@ def test_recheck_before_resume():
     calls = []
 
     @ppyy.setup(enabled=macos)
-    def brew(ctx):
+    def brew():
         raise KeyboardInterrupt
 
-    def shell(ctx):
+    def shell():
         calls.append("shell")
 
     @ppyy.setup(need_first=[brew, shell], ask=True)
-    def app(ctx):
+    def app():
         calls.append("app")
 
-    with patch("builtins.input", side_effect=["1"]), pytest.raises(KeyboardInterrupt):
-        execute_interactively({"os": "macos"})
-    with patch("builtins.input", side_effect=AssertionError):
-        execute_interactively({"os": "linux"})
+    with patch("sys.platform", "macos"), patch(
+        "builtins.input", side_effect=["1"]
+    ), pytest.raises(KeyboardInterrupt):
+        execute_interactively()
+    with patch("sys.platform", "linux"), patch(
+        "builtins.input", side_effect=AssertionError
+    ):
+        execute_interactively()
     assert calls == ["shell", "app"]
 
 
 def test_cycle_in_optional_path():
-    def leaf(ctx):
+    def leaf():
         pytest.fail()
 
     @ppyy.setup()
-    def child(ctx):
+    def child():
         pytest.fail()
 
     @ppyy.setup(need_first=[leaf, child], ask=True)
-    def root(ctx):
+    def root():
         pytest.fail()
 
     ppyy.setup(need_first=[root])(child)
 
     @ppyy.setup(need_first=[root])
-    def entry(ctx):
+    def entry():
         pytest.fail()
 
     with patch("builtins.input", side_effect=["2"]), pytest.raises(
@@ -329,36 +339,34 @@ def test_completed_dependency_on_restart():
     calls = []
 
     @predicate
-    def installed(ctx):
-        return ctx.get("installed", False)
+    def installed():
+        return "install" in calls
 
-    def first(ctx):
+    def first():
         calls.append("first")
 
-    def second(ctx):
+    def second():
         pytest.fail()
 
     @ppyy.setup(done_when=installed, need_first=[first, second], ask=True)
-    def install(ctx):
+    def install():
         calls.append("install")
-        ctx["installed"] = True
         raise KeyboardInterrupt
 
     @ppyy.setup(need_first=[install, second])
-    def app(ctx):
+    def app():
         calls.append("app")
 
-    state = {}
     with patch("builtins.input", side_effect=["1"]), pytest.raises(KeyboardInterrupt):
-        execute_interactively(state)
+        execute_interactively()
     with patch("builtins.input", side_effect=AssertionError):
-        execute_interactively(state)
+        execute_interactively()
     assert calls == ["first", "install", "app"]
 
 
 def test_completed_root():
-    @ppyy.setup(done_when=lambda ctx: True)
-    def app(ctx):
+    @ppyy.setup(done_when=lambda: True)
+    def app():
         pytest.fail()
 
     execute(app)
@@ -370,15 +378,15 @@ def test_completed_root():
 def test_later_choice_already_satisfied():
     calls = []
 
-    def first(ctx):
+    def first():
         pytest.fail()
 
-    @ppyy.setup(done_when=lambda ctx: True)
-    def already_done(ctx):
+    @ppyy.setup(done_when=lambda: True)
+    def already_done():
         pytest.fail()
 
     @ppyy.setup(need_first=[first, already_done], ask=True)
-    def parent(ctx):
+    def parent():
         calls.append("parent")
 
     with patch("builtins.input", side_effect=["2"]):
@@ -387,14 +395,14 @@ def test_later_choice_already_satisfied():
 
 
 def test_section_numbered_prompt():
-    def skip(ctx):
+    def skip():
         pass
 
-    def run(ctx):
+    def run():
         pytest.fail()
 
     @ppyy.setup(need_first=[skip, run], ask=True, section="Tools")
-    def app(ctx):
+    def app():
         pass
 
     with patch("builtins.input", return_value="1") as prompt:
@@ -407,14 +415,14 @@ def test_persistent_choices_require_confirmation_on_reuse(tmp_path, filename):
     calls = []
     path = tmp_path / "state" / filename
 
-    def first(ctx):
+    def first():
         pytest.fail()
 
-    def second(ctx):
+    def second():
         calls.append("second")
 
     @ppyy.setup(need_first=[first, second], ask=True)
-    def app(ctx):
+    def app():
         pass
 
     with patch("builtins.input", return_value="2"):
@@ -480,93 +488,93 @@ def test_yaml_decisions(tmp_path):
 
 @pytest.mark.parametrize("interactive", [False, True])
 def test_setup_runs_all_prerequisites_once_in_order(interactive):
-    def shared(ctx):
-        ctx["calls"].append("shared")
+    def shared():
+        calls.append("shared")
 
     @ppyy.setup(need=[shared])
-    def first(ctx):
-        ctx["calls"].append("first")
+    def first():
+        calls.append("first")
 
     @ppyy.setup(need=[shared])
-    def second(ctx):
-        ctx["calls"].append("second")
+    def second():
+        calls.append("second")
 
     @ppyy.setup(need=[second, first])
-    def app(ctx):
-        ctx["calls"].append("app")
+    def app():
+        calls.append("app")
 
-    ctx = {"calls": []}
+    calls = []
     if interactive:
-        execute_interactively(ctx)
+        execute_interactively()
     else:
-        execute(app, ctx)
-    assert ctx["calls"] == ["shared", "second", "first", "app"]
+        execute(app)
+    assert calls == ["shared", "second", "first", "app"]
 
 
 def test_setup_requires_every_dependency_unless_done():
+    ready = installed = False
     calls = []
 
-    def first(ctx):
+    def first():
         calls.append("first")
 
-    @ppyy.setup(
-        done_when=lambda ctx: ctx.get("ready", False), enabled=lambda ctx: False
-    )
-    def missing(ctx):
+    @ppyy.setup(done_when=lambda: ready, enabled=lambda: False)
+    def missing():
         pytest.fail()
 
-    @ppyy.setup(
-        done_when=lambda ctx: ctx.get("installed", False), need=[first, missing]
-    )
-    def app(ctx):
+    @ppyy.setup(done_when=lambda: installed, need=[first, missing])
+    def app():
         calls.append("app")
 
     with pytest.raises(ValueError, match="No eligible path for app"):
         execute(app)
     execute_interactively()
-    execute(app, {"installed": True})
+    installed = True
+    execute(app)
     assert not calls
-    execute(app, {"ready": True})
+    installed = False
+    ready = True
+    execute(app)
     assert calls == ["first", "app"]
 
 
 def test_setup_skips_ineligible_alternative_and_detects_cycles():
-    @ppyy.setup(enabled=lambda ctx: False)
-    def missing(ctx):
+    @ppyy.setup(enabled=lambda: False)
+    def missing():
         pytest.fail()
 
     @ppyy.setup(need=[missing])
-    def unavailable(ctx):
+    def unavailable():
         pytest.fail()
 
-    def fallback(ctx):
-        ctx["calls"].append("fallback")
+    def fallback():
+        calls.append("fallback")
 
     @ppyy.setup(
         need_first=[unavailable, fallback],
-        need=[lambda ctx: ctx["calls"].append("required")],
+        need=[lambda: calls.append("required")],
     )
-    def app(ctx):
-        ctx["calls"].append("app")
+    def app():
+        calls.append("app")
 
-    ctx = {"calls": []}
-    execute(app, ctx)
-    assert ctx["calls"] == ["required", "fallback", "app"]
+    calls = []
+    execute(app)
+    assert calls == ["required", "fallback", "app"]
     ppyy.setup(need=[app])(fallback)
     with pytest.raises(ValueError, match="cycle at app"):
-        execute(app, ctx)
+        execute(app)
 
 
 def test_cancel_choice_in_required_branch_stops_entire_plan():
-    def fail(ctx):
+    def fail():
         pytest.fail()
 
-    @ppyy.setup(need_first=[fail, lambda ctx: None], ask=True)
-    def choice(ctx):
+    @ppyy.setup(need_first=[fail, lambda: None], ask=True)
+    def choice():
         pytest.fail()
 
     @ppyy.setup(need=[fail, choice])
-    def app(ctx):
+    def app():
         pytest.fail()
 
     with patch("builtins.input", return_value=""):
@@ -579,7 +587,7 @@ def test_setup_picker_arguments():
     with pytest.raises(ValueError, match="require a section"):
         ppyy.setup(label="tool")
     with pytest.raises(ValueError, match="action or need_first"):
-        ppyy.setup(section="Tools", action="run", need_first=[lambda ctx: None])
+        ppyy.setup(section="Tools", action="run", need_first=[lambda: None])
 
 
 def test_setup_direct_execution_with_optional_tasks():
@@ -590,7 +598,7 @@ def test_setup_direct_execution_with_optional_tasks():
         calls.append("manager")
 
     @ppyy.setup(section="Tools", need=[manager])
-    def tool(ctx):
+    def tool():
         calls.append("tool")
 
     execute(tool)
@@ -601,7 +609,7 @@ def test_unavailable_helper_blocks_dependents():
     missing = ppyy.item("Tools", "no methods")
 
     @ppyy.setup(section="Tools", need=[missing])
-    def tool(ctx):
+    def tool():
         pytest.fail()
 
     with pytest.raises(ValueError, match="No eligible path"):
@@ -612,23 +620,22 @@ def test_unavailable_helper_blocks_dependents():
 def test_execution_rechecks_completion_after_prerequisite(interactive):
     calls = []
 
-    def prepare(ctx):
+    def prepare():
         calls.append("prepare")
-        ctx["ready"] = True
 
-    def unnecessary(ctx):
+    def unnecessary():
         pytest.fail("already complete")
 
-    @ppyy.setup(need=[prepare], done_when=lambda ctx: ctx.get("ready", False))
-    def tool(ctx):
+    @ppyy.setup(need=[prepare], done_when=lambda: "prepare" in calls)
+    def tool():
         pytest.fail("the prerequisite completed this task")
 
-    @ppyy.setup(need=[unnecessary], done_when=lambda ctx: ctx.get("ready", False))
-    def other(ctx):
+    @ppyy.setup(need=[unnecessary], done_when=lambda: "prepare" in calls)
+    def other():
         pytest.fail("an earlier task completed this task")
 
     @ppyy.setup(need=[tool, other])
-    def app(ctx):
+    def app():
         calls.append("app")
 
     if interactive:
@@ -641,12 +648,11 @@ def test_execution_rechecks_completion_after_prerequisite(interactive):
 def test_selected_installer_can_finish_its_parent():
     calls = []
 
-    def install(ctx):
+    def install():
         calls.append("install")
-        ctx["installed"] = True
 
-    @ppyy.setup(need_first=[install], done_when=lambda ctx: ctx.get("installed", False))
-    def tool(ctx):
+    @ppyy.setup(need_first=[install], done_when=lambda: "install" in calls)
+    def tool():
         pytest.fail("the selected installer completed this task")
 
     execute(tool)
@@ -658,11 +664,11 @@ def test_ambiguous_action_names():
         ppyy.setup("Tools", "app", action="skip")
 
     @ppyy.setup("Tools", "app", action="install")
-    def first(ctx):
+    def first():
         pytest.fail()
 
     @ppyy.setup("Tools", "app", action="install")
-    def second(ctx):
+    def second():
         pytest.fail()
 
     with pytest.raises(ValueError, match="Duplicate action install"):
@@ -671,11 +677,11 @@ def test_ambiguous_action_names():
 
 def test_mixed_action_and_need_first():
     @ppyy.setup("Tools", "app", action="install")
-    def first(ctx):
+    def first():
         pytest.fail()
 
     @ppyy.setup("Tools", "app", need_first=[first])
-    def second(ctx):
+    def second():
         pytest.fail()
 
     with pytest.raises(ValueError, match="Cannot combine need_first"):
@@ -687,15 +693,15 @@ def test_numbered_grouped_actions_keep_first_position(monkeypatch, capsys):
     calls = []
 
     @ppyy.setup("Tools", "app", action="link-new")
-    def new(ctx):
+    def new():
         pytest.fail()
 
     @ppyy.setup("Tools", "other")
-    def other(ctx):
+    def other():
         calls.append("other")
 
     @ppyy.setup("Tools", "app", action="link-old")
-    def old(ctx):
+    def old():
         calls.append("old")
 
     with patch("builtins.input", side_effect=["3", "2"]) as prompt:

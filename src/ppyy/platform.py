@@ -5,18 +5,16 @@ import sys
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
-from . import Context
 
-
-def is_macos(ctx: Optional[Context] = None) -> bool:
+def is_macos() -> bool:
     return sys.platform == "darwin"
 
 
-def is_linux(ctx: Optional[Context] = None) -> bool:
+def is_linux() -> bool:
     return sys.platform == "linux"
 
 
-def is_wsl(ctx: Optional[Context] = None) -> bool:
+def is_wsl() -> bool:
     return "microsoft" in platform.release().lower()
 
 
@@ -43,7 +41,7 @@ def _ubuntu_version(value: str) -> Tuple[int, int]:
     return int(year), int(month)
 
 
-def is_ubuntu(ctx: Optional[Context] = None, *, before: Optional[str] = None) -> bool:
+def is_ubuntu(*, before: Optional[str] = None) -> bool:
     """Match Ubuntu, optionally requiring a known release earlier than YY.MM."""
     release = _os_release()
     if release.get("ID") != "ubuntu":

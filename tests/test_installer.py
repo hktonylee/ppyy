@@ -61,13 +61,13 @@ def test_readable_state_round_trip(tmp_path):
 
 def test_platform(monkeypatch):
     monkeypatch.setattr("sys.platform", "darwin")
-    assert platform.is_macos({})
+    assert platform.is_macos()
     assert not platform.is_linux()
     assert not platform.is_ubuntu()
     monkeypatch.setattr("sys.platform", "linux")
     monkeypatch.setattr("platform.release", lambda: "5.15-Microsoft-WSL2")
-    assert platform.is_wsl({})
-    assert platform.is_linux({})
+    assert platform.is_wsl()
+    assert platform.is_linux()
     read = Mock(side_effect=[OSError, 'ID=ubuntu\nVERSION_ID="22.04"\n# comment'])
     monkeypatch.setattr(Path, "read_text", read)
     assert platform.is_ubuntu(before="24.04")
@@ -75,7 +75,7 @@ def test_platform(monkeypatch):
     assert not platform.is_ubuntu()
     read.side_effect = None
     read.return_value = "ID=ubuntu"
-    assert platform.is_ubuntu({})
+    assert platform.is_ubuntu()
 
 
 @pytest.mark.parametrize(
@@ -197,7 +197,7 @@ def test_directories_and_links(catalog):
     assert (root / "hard").samefile(source)
     plan.link("Config", source, "dir/link")
     plan.hardlink("Config", source, "hard")
-    assert actions["dir/link"]["done"]({}) and actions["hard"]["done"]({})
+    assert actions["dir/link"]["done"]() and actions["hard"]["done"]()
     (root / "wrong").symlink_to("missing")
     plan.link("Config", source, "wrong")
     plan.hardlink("Config", source, "dir")
@@ -213,14 +213,14 @@ def test_symlink_completion_is_live(tmp_path, monkeypatch, directory):
     files.Files(tmp_path, tmp_path).link("Config", source, "link")
     task = next(task for task, spec in ppyy._setups.items() if spec.optional)
     (done,) = ppyy._setups[task].done_when
-    assert not done({})
+    assert not done()
     target.symlink_to("source")
-    assert done({})
+    assert done()
     target.unlink()
     target.symlink_to("missing")
-    assert not done({})
+    assert not done()
     (tmp_path / "missing").touch()
-    assert not done({})
+    assert not done()
 
 
 def test_link_conflicts_and_rollback(catalog):
@@ -301,13 +301,13 @@ def test_link_choices_switch_only_known_links(catalog):
     other = source.parent / "other"
     choices = {"new": source, "old": "other"}
     plan.link("Tools", dst="config", choices=choices)
-    assert not actions["config"]["done"]({})
+    assert not actions["config"]["done"]()
     actions["config"]["new"]()
     assert target.samefile(source)
 
     plan.link("Tools", dst="config", choices=choices)
     options = actions["config"]
-    assert options["done"]({})
+    assert options["done"]()
     options["new"]()
     with pytest.raises(FileNotFoundError):
         options["old"]()
@@ -334,7 +334,7 @@ def test_link_choices_backup(catalog):
     target = source.parent / "config"
     target.write_text("local")
     plan.link("Tools", dst="config", choices={"new": source, "old": "other"})
-    assert not actions["config"]["done"]({})
+    assert not actions["config"]["done"]()
     actions["config"]["backup_new"]()
     assert target.samefile(source)
     assert (source.parent / "config.bak").read_text() == "local"

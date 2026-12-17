@@ -39,12 +39,9 @@ __all__ = [
     "setup",
 ]
 
-Context = Dict[str, object]
-Predicate = Callable[[Context], bool]
-Task = Callable[[Context], None]
-_Function = TypeVar(
-    "_Function", bound=Union[Callable[..., None], Callable[[], Iterator[object]]]
-)
+Predicate = Callable[[], bool]
+Task = Callable[[], None]
+_Function = TypeVar("_Function", bound=Union[Task, Callable[[], Iterator[object]]])
 _Arg = Union[str, bytes, "os.PathLike[str]", "os.PathLike[bytes]"]
 
 
@@ -76,9 +73,9 @@ class _Setup:
     section: Optional[str] = None
     action: Optional[str] = None
 
-    def completed_if_enabled(self, ctx: Context) -> bool:
-        return all(check(ctx) for check in self.conditions) and any(
-            done(ctx) for done in self.done_when
+    def completed_if_enabled(self) -> bool:
+        return all(check() for check in self.conditions) and any(
+            done() for done in self.done_when
         )
 
 
@@ -97,6 +94,7 @@ def setup(
     need: Sequence[Optional[Task]] = (),
     need_first: Optional[Sequence[Task]] = None,
     ask: bool = False,
+    helper: bool = False,
     action: Optional[str] = None,
     done_when: Optional[Predicate] = None,
     enabled: Optional[Predicate] = None,
@@ -125,45 +123,39 @@ def setup(
     required = tuple(dep for dep in need if dep is not None)
     available = len(required) == len(need)
 
-    def matches(ctx: Context) -> bool:
+    def matches() -> bool:
         return (
             available
-            and (disabled is None or not disabled(ctx))
-            and not any(check(ctx) for check in disabled_any)
-            and not (disabled_all and all(check(ctx) for check in disabled_all))
-            and (enabled is None or enabled(ctx))
-            and (not enabled_any or any(check(ctx) for check in enabled_any))
-            and all(check(ctx) for check in enabled_all)
+            and (disabled is None or not disabled())
+            and not any(check() for check in disabled_any)
+            and not (disabled_all and all(check() for check in disabled_all))
+            and (enabled is None or enabled())
+            and (not enabled_any or any(check() for check in enabled_any))
+            and all(check() for check in enabled_all)
         )
 
     def register(task: _Function) -> _Function:
-        no_args = not inspect.signature(task).parameters
-        if no_args and (section or need or need_first or done_when):
-
-            @wraps(task)
-            def invoke(ctx: Optional[Context] = None) -> None:
-                task()
-
-            fn: Task = invoke
-        elif no_args:
-            if inspect.isgeneratorfunction(task):
+        generator = inspect.isgeneratorfunction(task)
+        if helper or generator:
+            if section or need or need_first or done_when or ask:
+                raise ValueError("Helpers only accept availability conditions")
+            if generator:
 
                 @wraps(task)
                 def guarded_generator() -> Iterator[object]:
-                    if matches({}):
-                        yield from task()
+                    if matches():
+                        yield from cast(Iterator[object], task())
 
                 return cast(_Function, guarded_generator)
 
             @wraps(task)
             def guarded() -> None:
-                if matches({}):
+                if matches():
                     task()
 
             return cast(_Function, guarded)
 
-        else:
-            fn = cast(Task, task)
+        fn = cast(Task, task)
         spec = _setups.setdefault(fn, _Setup())
         spec.conditions.append(matches)
         spec.need += required
@@ -182,7 +174,7 @@ def setup(
                 if not need_first:
                     spec.action = action or "run"
                     spec.need_first = (
-                        _items.alternative(
+                        _items.action_task(
                             f"{section} / {name}", spec.action, lambda: None
                         ),
                     )
@@ -192,7 +184,7 @@ def setup(
 
 
 def _eligibility(
-    ctx: Context, setups: Optional[Dict[Task, _Setup]] = None
+    setups: Optional[Dict[Task, _Setup]] = None,
 ) -> Tuple[Callable[[Task], bool], Set[Task]]:
     if setups is None:
         setups = _setups
@@ -204,15 +196,15 @@ def _eligibility(
         if task in visiting:
             raise ValueError(f"Dependency cycle at {task.__name__}")
         spec = setups.get(task, _Setup())
-        if spec.optional and not all(check(ctx) for check in spec.conditions):
+        if spec.optional and not all(check() for check in spec.conditions):
             return False
-        if any(done(ctx) for done in spec.done_when):
+        if any(done() for done in spec.done_when):
             satisfied.add(task)
             return True
         visiting.add(task)
         try:
             return (
-                (spec.optional or all(check(ctx) for check in spec.conditions))
+                (spec.optional or all(check() for check in spec.conditions))
                 and all(map(eligible, spec.need))
                 and (not spec.need_first or any(map(eligible, spec.need_first)))
             )
@@ -300,7 +292,6 @@ def _plan(
 def _run_plan(
     roots: Sequence[Task],
     graph: Dict[Task, List[Task]],
-    ctx: Context,
     setups: Dict[Task, _Setup],
 ) -> None:
     """Run the reviewed choices, skipping work completed since planning."""
@@ -312,26 +303,24 @@ def _run_plan(
         visited.add(task)
         checks = setups.get(task, _Setup()).done_when
         for dependency in graph[task]:
-            if any(check(ctx) for check in checks):
+            if any(check() for check in checks):
                 return
             visit(dependency)
-        if not any(check(ctx) for check in checks):
-            task(ctx)
+        if not any(check() for check in checks):
+            task()
 
     for root in roots:
         visit(root)
 
 
-def execute(task: Task, ctx: Optional[Context] = None) -> None:
+def execute(task: Task) -> None:
     """Run the first eligible path without prompting."""
-    if ctx is None:
-        ctx = {}
-    eligible, satisfied = _eligibility(ctx)
+    eligible, satisfied = _eligibility()
     if not eligible(task):
         raise ValueError(f"No eligible path for {task.__name__}")
     graph: Dict[Task, List[Task]] = {}
     _plan([task], eligible, satisfied, graph, _setups)
-    _run_plan([task], graph, ctx, _setups)
+    _run_plan([task], graph, _setups)
 
 
 def _picker_setups() -> Dict[Task, _Setup]:
@@ -382,14 +371,10 @@ def _picker_setups() -> Dict[Task, _Setup]:
     }
 
 
-def execute_interactively(
-    ctx: Optional[Context] = None, *, state_path: Optional[Path] = None
-) -> None:
+def execute_interactively(*, state_path: Optional[Path] = None) -> None:
     """Collect choices before running any step. Resume interrupted decisions."""
-    if ctx is None:
-        ctx = {}
     setups = _picker_setups()
-    eligible, satisfied = _eligibility(ctx, setups)
+    eligible, satisfied = _eligibility(setups)
     dependencies = {
         dep for spec in setups.values() for dep in spec.need + spec.need_first
     }
@@ -603,7 +588,7 @@ def execute_interactively(
         if automatic:
             save(path, {**decisions, **automatic})
 
-    _run_plan(active, graph, ctx, setups)
+    _run_plan(active, graph, setups)
     if state_path is None:
         with suppress(FileNotFoundError):
             path.unlink()
