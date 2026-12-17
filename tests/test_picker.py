@@ -92,6 +92,28 @@ def test_all_done(terminal):
     assert terminal.addstr.call_args_list[0][0][2] == "> done  ✓"
 
 
+def test_highlight_ends_at_status_on_every_row(terminal):
+    rows = [
+        Row("Basic", ("off", "on"), header=True),
+        Row("  tree", status="✓"),
+        Row("  pending", ("skip", "install"), status=""),
+        Row("  hostname", ("skip", "change")),
+    ]
+    terminal.getch.side_effect = [curses.KEY_DOWN] * 3 + [ord("q")]
+    pick(terminal, lambda: rows, Mock(), Mock())
+
+    draws = [call[0] for call in terminal.addstr.call_args_list]
+    assert all(not style & curses.A_REVERSE for _, _, _, style in draws)
+    end = draws[1][2].index("✓") + 1
+    assert end == draws[3][2].index("?") + 1
+    assert [call[0] for call in terminal.chgat.call_args_list] == [
+        (0, 0, end, curses.A_BOLD | curses.A_REVERSE),
+        (1, 0, end, curses.A_REVERSE),
+        (2, 0, end, curses.A_REVERSE),
+        (3, 0, end, curses.A_REVERSE),
+    ]
+
+
 def test_scrolling_and_resize(terminal):
     rows = [Row("task", ("first", "second")), Row("  first"), Row("another")]
     terminal.getmaxyx.side_effect = [(3, 16), (3, 16), (3, 16), (1, 10)]
@@ -105,6 +127,7 @@ def test_scrolling_and_resize(terminal):
     lines = [call[0][2] for call in terminal.addstr.call_args_list]
     assert lines[0] == "> task  < [firs"
     assert lines[-1] == "> another"
+    terminal.chgat.assert_called_with(0, 0, 5, curses.A_REVERSE)
 
 
 def test_section_toggle_mixed_resume_and_override(terminal):

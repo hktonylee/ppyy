@@ -31,6 +31,7 @@ def _draw(
     top = max(0, current - count + 1, min(top, current, len(rows) + gaps - count))
     status_column = min(max(len(row.label) + 4 for row in rows), width // 2)
     show_status = width >= 30
+    highlight_width = status_column + 1 if show_status else status_column
     column = status_column + 6 if show_status else status_column
     # Reserve both brackets even on unselected options. Trailing options
     # have no following column to push right.
@@ -44,9 +45,7 @@ def _draw(
         if not 0 <= y < count:
             continue
         active = position == current
-        style = curses.A_REVERSE if active else curses.A_NORMAL
-        if row.header:
-            style |= curses.A_BOLD
+        style = curses.A_BOLD if row.header else curses.A_NORMAL
         prefix = "> " if active else "  "
         line = prefix + row.label
         if show_status and not row.header:
@@ -63,6 +62,8 @@ def _draw(
                 choices = f"< [{row.options[row.selected]}] >"
             line = line[:column].ljust(column) + choices
         screen.addstr(y, 0, line[: max(0, width - 1)], style)
+        if active and highlight_width:
+            screen.chgat(y, 0, highlight_width, style | curses.A_REVERSE)
     if height > 1:
         hints = "Enter Run   s Save   q/Esc Quit   ↑↓ Move   ←→ Choose"
         if saved:
