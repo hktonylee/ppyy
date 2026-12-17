@@ -324,63 +324,50 @@ def _link(
     path, sources = _sources(src, dst, choices, "hardlink" if hard else "link")
     target = _home / path
 
-    def linked_source() -> Optional[Path]:
+    def done() -> bool:
         if target.is_symlink() == hard:
-            return None
+            return False
         for source in sources.values():
             try:
                 if target.samefile(source):
-                    return source
+                    return True
             except OSError:
                 continue
-        return None
+        return False
 
-    current = linked_source()
-    if target.is_symlink() and current is None:
+    def link_action(name: str, *, once: bool = False) -> Callable[[Action], Action]:
+        return setup(
+            str(path),
+            section=section,
+            action=name,
+            done_when=done,
+            need=_parent(target),
+            once=once,
+        )
+
+    linked = done()
+    if target.is_symlink() and not linked:
         return
 
-    def done() -> bool:
-        return linked_source() is not None
-
-    if current is not None or not target.exists():
-        if current is None:
+    if linked or not target.exists():
+        if not linked:
             directory(path.parent, section=section)
         for name, source in sources.items():
 
-            @setup(
-                str(path),
-                section=section,
-                action=name,
-                done_when=done,
-                need=_parent(target),
-            )
+            @link_action(name)
             def create(source: Path = source) -> None:
                 link_to(source, target, hard)
 
     elif target.is_file() and not hard:
         for name, source in sources.items():
 
-            @setup(
-                str(path),
-                section=section,
-                action="backup_" + name if choices else "backup_and_link",
-                done_when=done,
-                need=_parent(target),
-                once=True,
-            )
+            @link_action("backup_" + name if choices else "backup_and_link", once=True)
             def backup(source: Path = source) -> None:
                 replace_link(source, target)
 
     elif choices is None and not hard and target.is_dir() and not any(target.iterdir()):
 
-        @setup(
-            str(path),
-            section=section,
-            action="replace_empty_dir",
-            done_when=done,
-            need=_parent(target),
-            once=True,
-        )
+        @link_action("replace_empty_dir", once=True)
         def replace() -> None:
             replace_empty_dir(sources["link"], target)
 

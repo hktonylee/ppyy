@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 from pathlib import Path
 from unittest.mock import Mock
@@ -326,6 +327,21 @@ def test_symlink_completion_is_live(tmp_path, monkeypatch, directory):
     target.symlink_to("missing")
     assert not done()
     (tmp_path / "missing").touch()
+    assert not done()
+
+
+def test_symlink_completion_checks_file_identity(catalog):
+    plan, actions, source = catalog
+    target = source.parent / "link"
+    alias = source.parent / "alias"
+    os.link(source, alias)
+    target.symlink_to(alias)
+    plan.link(source, "link", section="Config")
+    done = actions["link"]["done"]
+    assert done()
+
+    alias.unlink()
+    alias.write_bytes(source.read_bytes())
     assert not done()
 
 
