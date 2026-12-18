@@ -1,5 +1,6 @@
 import curses
 import json
+import os
 from unittest.mock import Mock
 
 import pytest
@@ -20,6 +21,26 @@ def terminal(tmp_path, monkeypatch):
     screen.getmaxyx.return_value = (10, 80)
     monkeypatch.setattr(curses, "wrapper", lambda fn, *args: fn(screen, *args))
     return screen
+
+
+@pytest.mark.parametrize("delay", [None, "125"])
+def test_picker_escape_delay(terminal, monkeypatch, delay):
+    if delay is None:
+        monkeypatch.delenv("ESCDELAY", raising=False)
+    else:
+        monkeypatch.setenv("ESCDELAY", delay)
+
+    @ppyy.setup("tool", section="Tools")
+    def tool():
+        pytest.fail()
+
+    def wrapper(*args):
+        assert os.environ["ESCDELAY"] == (delay or "50")
+        return False
+
+    monkeypatch.setattr(curses, "wrapper", wrapper)
+    execute_interactively()
+    assert os.environ.get("ESCDELAY") == delay
 
 
 @pytest.mark.parametrize("quit_key", [ord("q"), 27], ids=["q", "esc"])

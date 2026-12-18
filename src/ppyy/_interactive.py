@@ -1,6 +1,7 @@
 """Review, persist and execute a session through curses or numbered prompts."""
 
 import curses
+import os
 import sys
 from contextlib import suppress
 from pathlib import Path
@@ -234,7 +235,16 @@ class _InteractiveSession:
 
     def execute(self, persistent: bool) -> None:
         if self.interactive:
-            if not curses.wrapper(pick, self.review, self.change, self.save):
+            # Limit the wait for bytes after Esc before curses initializes.
+            use_default = "ESCDELAY" not in os.environ
+            if use_default:
+                os.environ["ESCDELAY"] = "50"
+            try:
+                confirmed = curses.wrapper(pick, self.review, self.change, self.save)
+            finally:
+                if use_default:
+                    del os.environ["ESCDELAY"]
+            if not confirmed:
                 return
             self.save()
         else:
