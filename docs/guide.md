@@ -279,7 +279,7 @@ letters in order, ignoring case. Words can appear in any order, so `hpf ext`
 finds **hyperfine** under **Extra**. Press **Enter** or ↓ for the next
 match and ↑ for the previous one. Matches wrap around and stay centered
 when space allows. **Tab** jumps to the highlighted row without running
-anything. **Esc** returns to your original position.
+anything. **Esc** closes search and keeps the current highlight and scroll position.
 
 With `@setup(done_when=check)`, a true result from `check()` marks the task as
 complete. During execution, ppyy checks again before running each prerequisite,

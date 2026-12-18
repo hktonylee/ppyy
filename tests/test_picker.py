@@ -842,7 +842,7 @@ def test_search_enter_centers_next_match_and_wraps(terminal, enter):
     assert active == [(4, "one"), (4, "two"), (4, "one"), (4, "one")]
 
 
-def test_search_no_match_backspace_and_cancel(terminal):
+def test_search_escape_keeps_highlight_and_scroll_after_backspace(terminal):
     rows = [Row(name) for name in ("first", "second", "third", "sql")]
     terminal.getmaxyx.return_value = (3, 80)
     terminal.getch.side_effect = [ord("/"), ord("q")]
@@ -859,7 +859,8 @@ def test_search_no_match_backspace_and_cancel(terminal):
     lines = [call[0][2] for call in terminal.addstr.call_args_list]
     assert any(line.startswith("/sqlx   No match") for line in lines)
     assert lines[-4].startswith("/sql   1/1")
-    assert lines[-3:] == lines[:3]
+    assert lines[-2].startswith("> sql")
+    assert lines[-3:-1] == lines[-6:-4]
 
 
 def test_grouped_actions_switch_prerequisites_and_resume(terminal, tmp_path):

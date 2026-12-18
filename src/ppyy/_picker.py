@@ -134,16 +134,16 @@ def _matches(rows: List[Row], query: str) -> List[int]:
 def _search(
     screen: "curses.window", rows: List[Row], cursor: int, top: int
 ) -> Tuple[int, int]:
-    origin = cursor, top
+    origin = cursor
     query = ""
     matches = [cursor]
     index = 0
     while True:
         status = f"{index + 1}/{len(matches)}" if matches else "No match"
         prompt = (
-            f"/{query}   {status}   Enter/↓ Next   ↑ Prev   Tab Jump   Esc Cancel"
+            f"/{query}   {status}   Enter/↓ Next   ↑ Prev   Tab Jump   Esc Close"
             if query.strip()
-            else "/   Search names and sections   Esc Cancel"
+            else "/   Search names and sections   Esc Close"
         )
         top, page, positions = _draw(
             screen,
@@ -160,9 +160,7 @@ def _search(
             if clicked is not None:
                 return clicked, top
             continue
-        if key == "\x1b":
-            return origin
-        if key == "\t" and matches:
+        if key == "\x1b" or (key == "\t" and matches):
             return cursor, top
         if (
             key in (curses.KEY_UP, curses.KEY_DOWN, "\n", "\r", curses.KEY_ENTER)
@@ -177,7 +175,7 @@ def _search(
         elif isinstance(key, str) and key.isprintable():
             query += key
         if query != previous:
-            matches = _matches(rows, query) if query.strip() else [origin[0]]
+            matches = _matches(rows, query) if query.strip() else [origin]
             index = 0
             if matches:
                 cursor = matches[0]
