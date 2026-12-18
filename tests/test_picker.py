@@ -118,7 +118,7 @@ def test_saved_popup_centers_and_expires(terminal, monkeypatch, height, width):
     terminal.getyx.return_value = (height - 1, width - 1)
     terminal.getch.side_effect = [ord("s"), -1, ord("q")]
     assert not pick(terminal, lambda: [Row("task")], Mock(), Mock())
-    terminal.move.assert_called_once_with(height - 1, width - 1)
+    terminal.move.assert_any_call(height - 1, width - 1)
     assert terminal.timeout.call_args_list == [call(900), call(-1)]
     style = curses.A_BOLD | (2 << 8)
     draws = terminal.addstr.call_args_list
@@ -370,7 +370,7 @@ def test_mouse_selects_scrolled_row_without_changing_choice(terminal, monkeypatc
     mask.assert_called_once_with(
         curses.BUTTON1_PRESSED | curses.BUTTON4_PRESSED | _picker._WHEEL_DOWN
     )
-    assert terminal.chgat.call_args[0][0] == 0
+    assert [args[0] for args, _ in terminal.chgat.call_args_list if args[1] == 0][-1] == 0
     change.assert_not_called()
     save.assert_not_called()
 
@@ -440,9 +440,8 @@ def test_mouse_ignores_non_rows_and_other_buttons(terminal, monkeypatch):
     monkeypatch.setattr(curses, "getmouse", Mock(side_effect=events))
     terminal.getch.side_effect = [curses.KEY_MOUSE] * len(events) + [27]
     assert not pick(terminal, lambda: rows, Mock(), Mock())
-    assert [call[0][0] for call in terminal.chgat.call_args_list] == [0] + [2] * len(
-        events
-    )
+    highlights = [args[0] for args, _ in terminal.chgat.call_args_list if args[1] == 0]
+    assert highlights == [0] + [2] * len(events)
 
 
 def test_click_jumps_from_search(terminal, monkeypatch):
@@ -1011,6 +1010,36 @@ def test_search_refreshes_when_action_removes_match(terminal):
     assert lines[-2].startswith("> first")
 
 
+@pytest.mark.parametrize("width", [9, 32, 80])
+def test_footer_keeps_keys_bold_and_descriptions_normal(terminal, width):
+    terminal.getmaxyx.return_value = (4, width)
+    terminal.getch.side_effect = [ord("/"), ord("q")]
+    terminal.get_wch.side_effect = ["a", "\x1b"]
+    assert not pick(terminal, lambda: [Row("task")], Mock(), Mock())
+
+    descriptions = []
+    for method, args, _ in terminal.method_calls:
+        if method == "addstr" and args[0] == 3:
+            _, _, line, style = args
+            assert style == curses.A_BOLD
+            descriptions.append([])
+        elif method == "chgat" and args[0] == 3 and args[3] == curses.A_NORMAL:
+            _, start, size, _ = args
+            assert start + size <= width - 1
+            descriptions[-1].append(line[start : start + size])
+
+    if width == 80:
+        normal = ["Run", "Save", "Quit", "Hide done", "Find", "Move", "Set"]
+        search = ["Next", "Prev", "Set", "Jump", "Close"]
+    elif width == 32:
+        normal = ["Run", "Save", "Quit"]
+        search = ["Close"]
+    else:
+        normal = ["Ru"]
+        search = []
+    assert descriptions == [normal, search, search, normal]
+
+
 @pytest.mark.parametrize("width", [80, 32, 10])
 def test_search_input_after_menu(terminal, width):
     terminal.getmaxyx.return_value = (5, width)
@@ -1018,7 +1047,7 @@ def test_search_input_after_menu(terminal, width):
     terminal.get_wch.side_effect = [*"abcdefghij", "\x1b"]
     assert not pick(terminal, lambda: [Row("abcdefghij")], Mock(), Mock())
     footers = [args[2] for args, _ in terminal.addstr.call_args_list if args[0] == 4]
-    fields = [args for args, _ in terminal.chgat.call_args_list if args[0] == 4]
+    fields = [args for args, _ in terminal.chgat.call_args_list if args[0] == 4 and args[3] == curses.A_REVERSE]
     assert len(fields) == 11
     for line, (_, start, size, style) in zip(footers[1:-1], fields):
         assert style == curses.A_REVERSE

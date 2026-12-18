@@ -47,6 +47,14 @@ def _colors() -> _Colors:
         return _Colors()
 
 
+def _style_descriptions(screen: "curses.window", y: int, hints: str, x: int = 0) -> None:
+    for hint in hints.split("  "):
+        key, _, description = hint.partition(" ")
+        if description:
+            screen.chgat(y, x + len(key) + 1, len(description), curses.A_NORMAL)
+        x += len(hint) + 2
+
+
 def _draw(
     screen: "curses.window",
     rows: List[Row],
@@ -148,9 +156,15 @@ def _draw(
                 start -= 1
             field = query[start:]
             screen.addstr(height - 1, 0, prefix + field, curses.A_BOLD)
+            menu = prefix[len(prompt) :].lstrip()
+            _style_descriptions(screen, height - 1, menu, len(prefix) - len(menu))
             screen.chgat(height - 1, len(prefix), size, curses.A_REVERSE)
         else:
-            screen.addstr(height - 1, 0, (prompt or hints)[: width - 1], curses.A_BOLD)
+            line = (prompt or hints)[: width - 1]
+            screen.addstr(height - 1, 0, line, curses.A_BOLD)
+            if not prompt:
+                _style_descriptions(screen, height - 1, line)
+                screen.move(height - 1, len(line))
     if saved and width > 1:
         cursor_position = screen.getyx()
         y = height // 2
