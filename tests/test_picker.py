@@ -845,7 +845,7 @@ def test_search_jumps_to_nested_item_without_running(terminal):
     assert not pick(terminal, lambda: rows, change, Mock())
     change.assert_called_once_with(3, 1)
     lines = [call[0][2] for call in terminal.addstr.call_args_list]
-    assert any(line.startswith("/HPF  ext bas   1/1") for line in lines)
+    assert any(line.startswith("1/1") and "Esc Close  HPF  ext bas" in line for line in lines)
     assert lines[-2].split()[:2] == [">", "hyperfine"]
 
 
@@ -870,7 +870,7 @@ def test_search_switches_actions_and_keeps_match(terminal):
     assert [args for args, _ in change.call_args_list] == [(2, 2), (2, 0)]
     assert save.call_count == 2
     lines = [args[2] for args, _ in terminal.addstr.call_args_list]
-    assert sum(line.startswith("/match   2/2") for line in lines) == 3
+    assert sum(line.startswith("2/2") and "Esc Close  match" in line for line in lines) == 3
     assert any(line.startswith("> match two") and "[cargo]" in line for line in lines)
     assert "[skip]" in lines[-2]
 
@@ -883,8 +883,33 @@ def test_search_refreshes_when_action_removes_match(terminal):
     terminal.get_wch.side_effect = ["t", "a", curses.KEY_RIGHT, "\b", "\b", "\x1b"]
     assert not pick(terminal, review, Mock(), Mock())
     lines = [args[2] for args, _ in terminal.addstr.call_args_list]
-    assert any(line.startswith("/ta   No match") for line in lines)
+    assert any(line.startswith("No match") and "Esc Close  ta" in line for line in lines)
     assert lines[-2].startswith("> first")
+
+
+@pytest.mark.parametrize("width", [80, 32, 10])
+def test_search_input_after_menu(terminal, width):
+    terminal.getmaxyx.return_value = (5, width)
+    terminal.getch.side_effect = [ord("/"), ord("q")]
+    terminal.get_wch.side_effect = [*"abcdefghij", "\x1b"]
+    assert not pick(terminal, lambda: [Row("abcdefghij")], Mock(), Mock())
+    footers = [args[2] for args, _ in terminal.addstr.call_args_list if args[0] == 4]
+    fields = [args for args, _ in terminal.chgat.call_args_list if args[0] == 4]
+    assert len(fields) == 11
+    for line, (_, start, size, style) in zip(footers[1:-1], fields):
+        assert style == curses.A_REVERSE
+        assert len(line) <= start + size == width - 1
+        assert not start or line[:start].endswith("Esc Close  ")
+    assert not footers[1][fields[0][1]:].strip()
+    assert footers[-2][fields[-1][1]:].rstrip() == "abcdefghij"[-fields[-1][2]:]
+
+
+def test_search_scrolls_wide_characters(terminal):
+    terminal.getmaxyx.return_value = (5, 10)
+    terminal.getch.side_effect = [ord("/"), ord("q")]
+    terminal.get_wch.side_effect = [*"一二三四五", "\x1b"]
+    assert not pick(terminal, lambda: [Row("item")], Mock(), Mock())
+    assert terminal.addstr.call_args_list[-3][0][2] == "二三四五"
 
 
 def test_search_colors_fuzzy_letters_until_exit(terminal, monkeypatch):
@@ -897,7 +922,7 @@ def test_search_colors_fuzzy_letters_until_exit(terminal, monkeypatch):
     terminal.get_wch.side_effect = [*"chat", "\x1b"]
     assert not pick(terminal, lambda: rows, Mock(), Mock())
     pair.assert_called_once_with(1, curses.COLOR_CYAN, -1)
-    draws = [args for args, _ in terminal.chgat.call_args_list]
+    draws = [args for args, _ in terminal.chgat.call_args_list if args[0] == 0]
     style = curses.A_REVERSE | curses.A_BOLD | 256
     assert sorted(draws[-5:-1]) == [(0, x, 1, style) for x in (7, 9, 17, 18)]
     assert draws[-1][-1] == curses.A_REVERSE
@@ -967,8 +992,8 @@ def test_search_escape_keeps_highlight_and_scroll_after_backspace(terminal):
     assert not pick(terminal, lambda: rows, Mock(), save)
     save.assert_not_called()
     lines = [call[0][2] for call in terminal.addstr.call_args_list]
-    assert any(line.startswith("/sqlx   No match") for line in lines)
-    assert lines[-4].startswith("/sql   1/1")
+    assert any(line.startswith("No match") and "Esc Close  sqlx" in line for line in lines)
+    assert lines[-4].startswith("1/1") and "Esc Close  sql" in lines[-4]
     assert lines[-2].startswith("> sql")
     assert lines[-3:-1] == lines[-6:-4]
 

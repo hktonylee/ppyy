@@ -1,6 +1,7 @@
 """Single-screen review of the current dependency plan."""
 
 import curses
+import unicodedata
 from bisect import bisect_left, bisect_right
 from contextlib import suppress
 from dataclasses import dataclass
@@ -26,6 +27,7 @@ def _draw(
     saved: bool,
     prompt: str = "",
     *,
+    query: Optional[str] = None,
     center: bool = False,
     highlights: Optional[Dict[int, Set[int]]] = None,
     match_style: int = 0,
@@ -93,7 +95,25 @@ def _draw(
         )
         if saved:
             hints = "Saved   " + hints
-        screen.addstr(height - 1, 0, (prompt or hints)[: width - 1], curses.A_BOLD)
+        if query is not None and width > 1:
+            prefix = f"{prompt:<8}  Enter/↓ Next  ↑ Prev  ←→ Set  Tab Jump  Esc Close  "
+            if len(prefix) + 12 >= width:
+                prefix = f"{prompt}  Esc Close  "
+            if len(prefix) + 8 >= width:
+                prefix = ""
+            size = width - 1 - len(prefix)
+            start = len(query)
+            remaining = size
+            while start:
+                remaining -= 2 if unicodedata.east_asian_width(query[start - 1]) in "WF" else 1
+                if remaining < 0:
+                    break
+                start -= 1
+            field = query[start:]
+            screen.addstr(height - 1, 0, prefix + field, curses.A_BOLD)
+            screen.chgat(height - 1, len(prefix), size, curses.A_REVERSE)
+        else:
+            screen.addstr(height - 1, 0, (prompt or hints)[: width - 1], curses.A_BOLD)
     screen.refresh()
     return top, count, positions
 
@@ -183,18 +203,14 @@ def _search(
     index = 0
     while True:
         status = f"{index + 1}/{len(matches)}" if matches else "No match"
-        prompt = (
-            f"/{query}   {status}   Enter/↓ Next   ↑ Prev   ←→ Set   Tab Jump   Esc Close"
-            if query.strip()
-            else "/   Search names and sections   ←→ Set   Esc Close"
-        )
         top, page, positions = _draw(
             screen,
             rows,
             cursor,
             top,
             False,
-            prompt,
+            status if query.strip() else "Search",
+            query=query,
             center=bool(query.strip() and matches),
             highlights=highlights,
             match_style=match_style,
