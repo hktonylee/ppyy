@@ -146,6 +146,38 @@ Choose one of these calls for a given link. The same namespace includes
 `append_once`, `inject`, `parent_ready`, `replace_link`, and `replace_empty_dir`.
 Existing imports from `pp.files` continue to work.
 
+### Composable patches
+
+Pass a single patcher or combine edits in order. Groups can nest.
+
+```python
+import re
+from ppyy import patch as p
+
+pp.files.patch_if_exists(
+    ".zshrc",
+    p.compose(
+        p.replace_line(re.compile(r"^export EDITOR="), "export EDITOR=nvim"),
+        p.insert_line_after("# plugins", "source ~/.plugins.zsh"),
+    ),
+)
+```
+
+Each edit takes `(marker, text)`. Strings match literally. Compiled regexes
+use `search`. Only the first match is edited. Text is always literal.
+
+- `insert_line_before`, `insert_line_after` and `replace_line` search each
+  line separately and edit whole lines.
+- `insert_before`, `insert_after` and `replace_substr` search the full file
+  and edit at the matched span.
+
+Insertions skip adjacent copies. If a replacement marker is missing, an
+existing replacement counts as done. Empty markers, zero-width matches and
+empty replacements raise `ValueError`. The installer checks that rerunning
+the complete patch leaves the result unchanged before writing once. Choose
+a more specific marker if a repeat run would edit another occurrence.
+Custom patchers must be pure functions from `str` to `str`.
+
 ### Named file choices
 
 Pass `choices` instead of `src` to offer several sources for one destination.

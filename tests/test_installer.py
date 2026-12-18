@@ -639,7 +639,14 @@ def test_windows_link_preview(tmp_path, monkeypatch, capsys):
     )
 
 
-def test_patch_if_exists_after_prerequisite(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"marker": "marker", "src": "snippet"},
+        {"patcher": ppyy.patch.insert_line_after("marker", "settings")},
+    ],
+)
+def test_patch_if_exists_after_prerequisite(tmp_path, monkeypatch, options):
     monkeypatch.setattr(ppyy._setup, "_setups", {})
     home = tmp_path / "home"
     home.mkdir()
@@ -654,7 +661,7 @@ def test_patch_if_exists_after_prerequisite(tmp_path, monkeypatch):
         target.write_text("marker\n")
 
     task = files.patch_if_exists(
-        "config", marker="marker", src="snippet", need=[create], section="Tools"
+        "config", need=[create], section="Tools", **options
     )
     assert ppyy._setup._key(task) == "Tools / config"
     ppyy.execute(task)
@@ -799,3 +806,71 @@ def test_direct_copy_rejects_changed_destination(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="Action no longer available"):
         ppyy.execute(task)
     assert target.read_text() == "custom"
+
+
+def test_composite_patch(catalog, monkeypatch):
+    plan, actions, source = catalog
+    p = ppyy.patch
+    edit = p.compose(p.insert_line_after("sample", "x\ny"), p.replace_substr("1", "2"))
+    plan.patch_if_exists("source", edit, section="Tools")
+    row = actions["source"]
+    source.unlink()
+    assert not row["done"]()
+    row["patch"]()
+    assert not source.exists()
+    source.write_bytes(b"sample\r\n1")
+    writes = []
+    original = Path.open
+
+    def track(path, mode="r", **kwargs):
+        if mode == "w":
+            writes.append(path)
+        return original(path, mode, **kwargs)
+
+    monkeypatch.setattr(Path, "open", track)
+    assert not row["done"]()
+    row["patch"]()
+    assert source.read_bytes() == b"sample\r\nx\r\ny\r\n2"
+    assert row["done"]()
+    row["patch"]()
+    assert writes == [source]
+
+
+@pytest.mark.parametrize(
+    "edit, error",
+    [
+        (
+            ppyy.patch.compose(
+                ppyy.patch.insert_after("s", "!"),
+                ppyy.patch.insert_before("missing", "x"),
+            ),
+            "Missing",
+        ),
+        (ppyy.patch.replace_substr("s", "x"), "Unstable"),
+        (
+            ppyy.patch.compose(
+                ppyy.patch.insert_after("sample", "!"),
+                ppyy.patch.replace_substr("sample", "other"),
+            ),
+            "Unstable",
+        ),
+    ],
+)
+def test_failed_patch(catalog, edit, error):
+    plan, actions, source = catalog
+    source.write_text("samples")
+    plan.patch_if_exists("source", edit, section="Tools")
+    row = actions["source"]
+    assert not row["done"]()
+    with pytest.raises(ValueError, match=error) as exc:
+        row["patch"]()
+    assert str(source) in str(exc.value)
+    assert source.read_text() == "samples"
+
+
+def test_patch_arguments():
+    with pytest.raises(ValueError, match="patcher or marker"):
+        files.patch_if_exists("config")
+    for arg in ("marker", "src", "text", "before"):
+        with pytest.raises(ValueError, match="Cannot combine"):
+            files.patch_if_exists("config", ppyy.patch.compose(), **{arg: False})

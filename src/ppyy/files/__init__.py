@@ -8,6 +8,7 @@ from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Uni
 
 from .._commands import run, run_powershell
 from .._setup import Action, Predicate, Task, prerequisite, setup
+from ..patch import Patcher
 from ..platform import is_wsl
 from . import ops as ops
 
@@ -312,26 +313,67 @@ def _link(
 
 def patch_if_exists(
     dst: _Path,
+    patcher: Optional[Patcher] = None,
     *,
-    marker: str,
+    marker: Optional[str] = None,
     src: Optional[_Path] = None,
     text: Optional[str] = None,
-    before: bool = False,
+    before: Optional[bool] = None,
     key: Optional[str] = None,
     section: Optional[str] = None,
     need: Sequence[Optional[Task]] = (),
 ) -> Optional[Task]:
     """Offer a patch for a file that prerequisites may create."""
-    if src is not None and text is None:
-        snippet = (_root / src).read_text()
-    elif text is not None and src is None:
-        snippet = text
-    else:
-        raise ValueError("Provide exactly one of src or text")
     target = _home / dst
+    if patcher is None:
+        if marker is None:
+            raise ValueError("Provide a patcher or marker")
+        if src is not None and text is None:
+            snippet = (_root / src).read_text()
+        elif text is not None and src is None:
+            snippet = text
+        else:
+            raise ValueError("Provide exactly one of src or text")
 
-    def done() -> bool:
-        return target.exists() and snippet.rstrip() in target.read_text()
+        def done() -> bool:
+            return target.exists() and snippet.rstrip() in target.read_text()
+
+        def apply() -> None:
+            ops.inject(target, marker, snippet, bool(before))
+
+    else:
+        if any(arg is not None for arg in (marker, src, text, before)):
+            raise ValueError("Cannot combine patcher with marker, src, text or before")
+
+        def read() -> str:
+            with target.open(newline="") as stream:
+                return stream.read()
+
+        def done() -> bool:
+            if not target.exists():
+                return False
+            content = read()
+            try:
+                return patcher(content) == content
+            except ValueError:
+                return False
+
+        def apply() -> None:
+            content = read()
+            try:
+                result = patcher(content)
+            except ValueError as error:
+                raise ValueError(f"{target}: {error}") from error
+            if result == content:
+                return
+            try:
+                stable = patcher(result) == result
+            except ValueError as error:
+                raise ValueError(f"Unstable patch for {target}: {error}") from error
+            if not stable:
+                raise ValueError(f"Unstable patch for {target}")
+            with target.open("w", newline="") as stream:
+                stream.write(result)
 
     @setup(
         target.name,
@@ -344,7 +386,7 @@ def patch_if_exists(
     )
     def patch() -> None:
         if target.exists():
-            ops.inject(target, marker, snippet, before)
+            apply()
 
     return patch
 

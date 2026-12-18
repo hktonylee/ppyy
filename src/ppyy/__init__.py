@@ -1,6 +1,6 @@
 """Pick Paths, Yield Your Way."""
 
-from . import files, macos, packages, platform
+from . import files, macos, packages, patch, platform
 from ._commands import command, is_command_existed, run, run_powershell, run_shell
 from ._interactive import execute_interactively
 from ._resolver import execute
@@ -18,6 +18,7 @@ __all__ = [
     "package",
     "package_manager",
     "packages",
+    "patch",
     "platform",
     "run",
     "run_powershell",
