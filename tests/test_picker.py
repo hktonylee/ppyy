@@ -513,7 +513,7 @@ def test_page_keys_follow_terminal_resize(terminal):
     terminal.getch.side_effect = [curses.KEY_NPAGE, curses.KEY_PPAGE, 10]
     assert pick(terminal, lambda: rows, Mock(), Mock())
     lines = [call[0][2] for call in terminal.addstr.call_args_list]
-    assert "PgUp/PgDn" in lines[4]
+    assert lines[4].endswith("←→ Set")
     assert [line.split()[1] for line in lines if line.startswith(">")] == [
         "0",
         "4",

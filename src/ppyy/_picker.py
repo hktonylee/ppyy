@@ -130,7 +130,7 @@ def _draw(
     if height > 1:
         toggle = "Show" if hide_completed else "Hide"
         hints = (
-            f"Enter Run  s Save  q/Esc Quit  . {toggle} done  / Find  ↑↓ Move  ←→ Set  PgUp/PgDn"
+            f"Enter Run  s Save  q/Esc Quit  . {toggle} done  / Find  ↑↓ Move  ←→ Set"
         )
         if query is not None and width > 1:
             prefix = f"{prompt:<8}  ↓ Next  ↑ Prev  ←→ Set  Tab Jump  Enter/Esc Close  "

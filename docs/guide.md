@@ -263,7 +263,7 @@ Numbered prompts ask again for missing prerequisites. A blank answer cancels.
     Python             off   [on]
 >     IPython          skip  [uv]
 
-Enter Run  s Save  q/Esc Quit  . Hide done  / Find  ↑↓ Move  ←→ Set  PgUp/PgDn
+Enter Run  s Save  q/Esc Quit  . Hide done  / Find  ↑↓ Move  ←→ Set
 ```
 
 Press **.** to hide completed rows and empty sections. Press **.** again to
