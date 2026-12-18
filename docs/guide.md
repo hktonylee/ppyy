@@ -158,6 +158,26 @@ Existing symlinks are left alone. For an existing
 regular file, `backup_<name>` keeps the original as `.bak` and refuses to
 overwrite an existing backup.
 
+## macOS preferences
+
+Each `pp.macos.defaults` call creates one macOS-only **apply** row. Use a
+subsection to toggle several domains together.
+
+```python
+@pp.setup_section("Trackpad")
+def trackpad():
+    pp.macos.defaults(
+        "Tap to click",
+        domain="NSGlobalDomain",
+        current_host=True,
+        settings={"com.apple.mouse.tapBehavior": 0},
+    )
+```
+
+Values can be booleans, integers, strings or dictionaries of strings.
+Dictionary writes merge keys with `-dict-add`. Extra keys do not prevent
+completion. `current_host=True` scopes both reads and writes to this Mac.
+
 ## Declaring tasks
 
 `@setup` registers a task. The resolver checks availability and completion.
