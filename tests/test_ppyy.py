@@ -709,6 +709,8 @@ def test_nested_section_conditions_are_checked_at_planning_time():
     def outer():
         @ppyy.setup_section("B", disabled_any=[lambda: blocked])
         def inner():
+            calls.append("declare")
+
             @ppyy.setup("go", enabled_all=[lambda: True])
             def go():
                 calls.append("go")
@@ -717,6 +719,7 @@ def test_nested_section_conditions_are_checked_at_planning_time():
 
         return inner
 
+    assert calls == ["declare"]
     with pytest.raises(ValueError, match="No eligible path"):
         execute(outer)
     enabled = blocked = True
@@ -724,7 +727,7 @@ def test_nested_section_conditions_are_checked_at_planning_time():
         execute(outer)
     blocked = False
     execute(outer)
-    assert calls == ["go"]
+    assert calls == ["declare", "go"]
 
 
 def test_section_stack_restored_after_exception():

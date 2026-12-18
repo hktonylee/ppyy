@@ -4,12 +4,28 @@ import sys
 from unittest import TestCase
 from unittest.mock import patch
 
-from ppyy import command, is_command_existed, run, run_powershell, run_shell
+from ppyy import (
+    checks,
+    command,
+    commands,
+    is_command_existed,
+    run,
+    run_powershell,
+    run_shell,
+)
 
 
-def test_is_command_existed_checks_current_path(tmp_path, monkeypatch):
+def test_command_aliases():
+    assert commands.run is run
+    assert commands.run_shell is run_shell
+    assert commands.run_powershell is run_powershell
+    assert commands.command is command
+    assert checks.command_exists is is_command_existed
+
+
+def test_command_exists_checks_current_path(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", str(tmp_path))
-    installed = is_command_existed("uv")
+    installed = checks.command_exists("uv")
     assert not installed()
     executable = tmp_path / "uv"
     executable.touch(mode=0o600)

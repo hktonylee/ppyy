@@ -170,9 +170,10 @@ def test_package_availability_and_preference(managers):
     assert packages.package("empty", section="Tools") is None
 
 
-def test_is_directory_existed(tmp_path):
+def test_directory_exists(tmp_path):
+    assert files.is_directory_existed is ppyy.checks.directory_exists
     app = tmp_path / "Sample.app"
-    installed = files.is_directory_existed(str(app))
+    installed = ppyy.checks.directory_exists(str(app))
     assert not installed()
     app.touch()
     assert not installed()
@@ -181,9 +182,10 @@ def test_is_directory_existed(tmp_path):
     assert installed()
 
 
-def test_is_file_existed(tmp_path):
+def test_file_exists(tmp_path):
+    assert files.is_file_existed is ppyy.checks.file_exists
     path = tmp_path / "config"
-    installed = files.is_file_existed(path)
+    installed = ppyy.checks.file_exists(path)
     assert not installed()
     path.touch()
     assert installed()

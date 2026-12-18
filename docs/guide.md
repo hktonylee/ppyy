@@ -2,18 +2,39 @@
 
 ## Commands
 
-Use `run(*args)` for direct commands and `command(*args)` to defer execution.
-For trusted scripts, `run_shell(script, *args, shell="sh")` invokes the selected
+`pp.commands.run(*args)` runs immediately. `pp.commands.command(*args)` returns
+a zero-argument action that runs when called. Both forms also remain available
+as `pp.run` and `pp.command`.
+For trusted scripts, `pp.commands.run_shell(script, *args, shell="sh")` invokes the selected
 shell with `-c`, the script, `--` and the positional arguments.
 
-`run_powershell(script)` invokes `powershell.exe -NoProfile -NonInteractive -Command`.
+`pp.commands.run_powershell(script)` invokes `powershell.exe -NoProfile -NonInteractive -Command`.
 Both forward options such as `capture_output=True` and `timeout=5` to `run`.
 
-For installers that edit shell startup files, use `pp.run_shell(script, export_path=True)`.
+For installers that edit shell startup files, use `pp.commands.run_shell(script, export_path=True)`.
 ppyy checks the interactive login shell's PATH before and after a successful run.
 It adds newly discovered directories to the Python process's PATH for later tasks
 and preserves existing entries. If either check fails, PATH stays unchanged.
 The default is `False`. Temporary exports inside the script stay local to that shell.
+
+## Live checks
+
+Each `pp.checks` helper returns a function. Pass it to `done_when` or call it
+to get a boolean. Testing the function itself in an `if` always gives a truthy result.
+
+```python
+import ppyy as pp
+
+has_git = pp.checks.command_exists("git")
+if has_git():
+    print("Git is available")
+```
+
+| Live check | Existing alias |
+|---|---|
+| `pp.checks.command_exists` | `pp.is_command_existed` |
+| `pp.checks.file_exists` | `pp.files.is_file_existed` |
+| `pp.checks.directory_exists` | `pp.files.is_directory_existed` |
 
 ## Packages and files
 
@@ -31,17 +52,17 @@ pp.files.configure(root=Path(__file__).resolve().parent, home=Path.home())
 
 @pp.package_manager("uv", need=["uv"])
 def uv_manager(*args):
-    pp.run("uv", "tool", "install", *args)
+    pp.commands.run("uv", "tool", "install", *args)
 
 
 @pp.package_manager("brew", enabled=pp.platform.is_macos)
 def brew_manager(*args):
-    pp.run("brew", "install", "--no-ask", "--", *args)
+    pp.commands.run("brew", "install", "--no-ask", "--", *args)
 
 
 @pp.package_manager("apt", enabled=pp.platform.is_ubuntu)
 def apt_manager(*args):
-    pp.run("sudo", "apt-get", "install", "-y", "--", *args)
+    pp.commands.run("sudo", "apt-get", "install", "-y", "--", *args)
 
 
 @pp.setup_section("Tools")
@@ -50,8 +71,8 @@ def tools():
     def python():
         pp.item(
             "uv",
-            done=pp.is_command_existed("uv"),
-            pipx=pp.command("pipx", "install", "uv"),
+            done=pp.checks.command_exists("uv"),
+            pipx=pp.commands.command("pipx", "install", "uv"),
         )
         pp.package("ipython", uv=...)
         pp.package("imgcat", uv=["--with=Pillow", "imgcat"])
@@ -84,8 +105,8 @@ pp.execute_interactively()
 - `package` offers methods in keyword order. It checks all comma-separated
   executable names on PATH by default. Pass `done_when=` with a zero-argument
   function to replace that check. For a macOS app, use
-  `done_when=pp.files.is_directory_existed("/Applications/Rectangle.app")`.
-  For a regular file, use `done_when=pp.files.is_file_existed("/etc/example.conf")`.
+  `done_when=pp.checks.directory_exists("/Applications/Rectangle.app")`.
+  For a regular file, use `done_when=pp.checks.file_exists("/etc/example.conf")`.
   Pass `...` for the first name, a string for one
   argument (including spaces), or a list of strings for the exact arguments
   to pass to the manager. A zero-argument callable runs directly without
@@ -368,8 +389,9 @@ eligible path even for `ask=True` and ignores saved interactive answers.
 Nest `@setup_section("Python")` inside `@setup_section("Tools")` to create
 `Tools/Python`. Each section accepts the same availability predicates as
 `@setup`. The resolver evaluates parent conditions before child conditions.
-Section bodies always run during registration, so keep installation work
-inside tasks.
+**Section bodies run immediately, even for disabled sections.** Conditions
+apply to registered tasks. A direct `pp.commands.run(...)` in the section body
+would execute during registration. Put it inside a task instead.
 
 The decorated name receives the return value of the section function. Return
 a task or a namespace of tasks to share prerequisites with later sections.

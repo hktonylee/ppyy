@@ -50,16 +50,17 @@ on **skip**, the picker highlights it and explains which task needs it.
 
 Use **/** to search, **s** to save choices, or **q** to quit.
 
-`@pp.setup_section` groups both tasks under **Tools** and binds `tools` to
-the returned `install_ipython` task. To run it and its prerequisite without
-prompts, replace `pp.execute_interactively()` with `pp.execute(tools)`.
+`@pp.setup_section` calls `tools()` immediately to register both tasks, even
+if the section is disabled. Keep installation work inside the `@pp.setup`
+functions. The name `tools` then refers to the returned `install_ipython` task.
+To run it and its prerequisite without prompts, replace `pp.execute_interactively()` with `pp.execute(tools)`.
 
 ## Build your installer
 
-- Pass `done_when=pp.is_command_existed("uv")` to skip installation when
+- Pass `done_when=pp.checks.command_exists("uv")` to skip installation when
   `uv` is already on `PATH`.
-- Use `pp.run("uv", "tool", "install", "ipython")` inside a task to run a
-  command. Use `pp.command(...)` to defer it until selected.
+- Use `pp.commands.run("uv", "tool", "install", "ipython")` inside a task to run a
+  command. Use `pp.commands.command(...)` to defer it until selected.
 - Give multiple tasks the same section and label with different `action`
   names to offer alternatives on one row.
 

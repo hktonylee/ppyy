@@ -6,8 +6,9 @@ from functools import partial
 from pathlib import Path
 from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
-from .._commands import run, run_powershell
-from .._setup import Action, Predicate, Task, prerequisite, setup
+from .. import checks as _checks
+from .._setup import Action, Task, prerequisite, setup
+from ..commands import run, run_powershell
 from ..patch import Patcher
 from ..platform import is_wsl
 from . import ops as ops
@@ -21,6 +22,9 @@ from .ops import (
     replace_empty_dir as replace_empty_dir,
     replace_link as replace_link,
 )
+
+is_directory_existed = _checks.directory_exists
+is_file_existed = _checks.file_exists
 
 _Path = Union[str, Path]
 
@@ -65,16 +69,6 @@ def configure(*, root: _Path, home: _Path) -> None:
 def _parent(target: Path) -> Sequence[Task]:
     parent = _directories.get(target.parent)
     return [parent] if parent else []
-
-
-def is_directory_existed(path: _Path) -> Predicate:
-    """Return a live directory check for done_when."""
-    return Path(path).is_dir
-
-
-def is_file_existed(path: _Path) -> Predicate:
-    """Return a live regular file check for done_when."""
-    return Path(path).is_file
 
 
 def directory(

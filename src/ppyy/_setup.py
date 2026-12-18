@@ -98,7 +98,11 @@ def setup_section(
     disabled_any: Sequence[Predicate] = (),
     disabled_all: Sequence[Predicate] = (),
 ) -> Callable[[Callable[[], _Exports]], _Exports]:
-    """Register a section immediately and expose the values its function returns."""
+    """Run the declaration immediately, even when the section is disabled.
+
+    Conditions apply to registered tasks. The decorated name receives the
+    declaration's return value.
+    """
     matches = _availability(
         enabled, disabled, enabled_any, enabled_all, disabled_any, disabled_all
     )
