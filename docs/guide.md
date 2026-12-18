@@ -131,8 +131,20 @@ pp.execute_interactively()
   root with `src` or pass inline `text`. The patch goes after the marker unless
   `before=True`. Already applied patches show ✓. If the target is still missing
   after prerequisites run, the action skips it. A missing marker raises `ValueError`.
-- `append_once` and `inject` edit files immediately. Wrap them in a callable
-  when offering them as picker actions.
+
+### Immediate file operations
+
+Use `pp.files.ops` to work on explicit `Path` objects immediately. These helpers
+use the supplied paths directly and do not register picker actions.
+
+```python
+pp.files.link("config", ".configrc", section="Config")  # Offer a link in the picker.
+pp.files.ops.link_to(ROOT / "config", HOME / ".configrc")  # Create it now.
+```
+
+Choose one of these calls for a given link. The same namespace includes
+`append_once`, `inject`, `parent_ready`, `replace_link`, and `replace_empty_dir`.
+Existing imports from `pp.files` continue to work.
 
 ### Named file choices
 

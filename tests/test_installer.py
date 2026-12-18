@@ -351,18 +351,18 @@ def test_link_conflicts_and_rollback(catalog):
     target.write_text("original")
     plan.link(source, "target", section="Config")
     with pytest.raises(FileNotFoundError):
-        files.replace_link(source.parent / "missing", target)
+        files.ops.replace_link(source.parent / "missing", target)
     assert target.read_text() == "original"
     actions["target"]["backup_and_link"]()
     assert target.samefile(source)
     assert target.with_name("target.bak").read_text() == "original"
     with pytest.raises(FileExistsError):
-        files.replace_link(source, target)
+        files.ops.replace_link(source, target)
     target.unlink()
     target.mkdir()
     plan.link(source, "target", section="Config")
     with pytest.raises(FileNotFoundError):
-        files.replace_empty_dir(source.parent / "missing", target)
+        files.ops.replace_empty_dir(source.parent / "missing", target)
     assert target.is_dir()
     actions["target"]["replace_empty_dir"]()
     assert target.is_symlink()
@@ -425,23 +425,46 @@ def test_copy_file(catalog):
     assert plan.copy_file(source, "dir/config", section="Config") is None
 
 
+def test_immediate_file_operations_keep_existing_imports():
+    from ppyy.files import ops
+
+    assert ppyy.files.ops is ops
+    for name in (
+        "append_once", "inject", "link_to", "parent_ready", "replace_empty_dir", "replace_link"
+    ):
+        assert getattr(files, name) is getattr(ops, name)
+
+
+def test_link_task_defers_work_but_ops_link_to_runs_immediately(tmp_path, monkeypatch):
+    monkeypatch.setattr(ppyy._setup, "_setups", {})
+    files.configure(root=tmp_path, home=tmp_path)
+    source = tmp_path / "source"
+    source.touch()
+    target = tmp_path / "target"
+    task = files.link("source", "target", section="Config")
+    assert task is not None
+    assert not target.is_symlink()
+    files.ops.link_to(source, target)
+    assert target.is_symlink() and target.samefile(source)
+
+
 def test_file_edits(tmp_path):
     path = tmp_path / "dir/config"
-    files.append_once(path, "skipped")
+    files.ops.append_once(path, "skipped")
     assert not path.exists()
     path.parent.mkdir()
-    files.append_once(path, "one")
+    files.ops.append_once(path, "one")
     path.write_text("one")
-    files.append_once(path, "two")
-    files.append_once(path, "two")
+    files.ops.append_once(path, "two")
+    files.ops.append_once(path, "two")
     assert path.read_text() == "one\ntwo\n"
     path.write_text("marker")
-    files.inject(path, "marker", "after")
-    files.inject(path, "marker", "after")
-    files.inject(path, "marker", "before", before=True)
+    files.ops.inject(path, "marker", "after")
+    files.ops.inject(path, "marker", "after")
+    files.ops.inject(path, "marker", "before", before=True)
     assert path.read_text() == "before\nmarker\nafter\n"
     with pytest.raises(ValueError, match="Missing"):
-        files.inject(path, "unknown", "other")
+        files.ops.inject(path, "unknown", "other")
 
 
 def test_link_choices_leave_existing_links_alone(catalog):

@@ -1,4 +1,4 @@
-"""Optional file operations and immediate file editing helpers."""
+"""Declare file tasks for the picker. Use files.ops for immediate operations."""
 
 import os
 import subprocess
@@ -6,87 +6,22 @@ from functools import partial
 from pathlib import Path
 from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
-from ._commands import run, run_powershell
-from ._setup import Action, Predicate, Task, prerequisite, setup
-from .platform import is_wsl
+from .._commands import run, run_powershell
+from .._setup import Action, Predicate, Task, prerequisite, setup
+from ..platform import is_wsl
+from . import ops as ops
+
+# Preserve existing imports while keeping each operation defined in one place.
+from .ops import (
+    append_once as append_once,
+    inject as inject,
+    link_to as link_to,
+    parent_ready as parent_ready,
+    replace_empty_dir as replace_empty_dir,
+    replace_link as replace_link,
+)
 
 _Path = Union[str, Path]
-
-
-def parent_ready(target: Path) -> bool:
-    if target.parent.is_dir():
-        return True
-    print(f"Skipping {target}. Select mkdir for {target.parent} first.")
-    return False
-
-
-def link_to(source: Path, target: Path, hard: bool = False) -> None:
-    if not source.exists():
-        raise FileNotFoundError(source)
-    if not parent_ready(target):
-        return
-    if target.exists() and target.is_symlink() != hard and target.samefile(source):
-        return
-    if hard:
-        os.link(source, target)
-    else:
-        target.symlink_to(source)
-
-
-def _with_backup(target: Path, create: Action) -> None:
-    # Keep the original file available and never replace a directory.
-    backup = target.with_name(target.name + ".bak")
-    if (
-        not target.is_file()
-        or target.is_symlink()
-        or backup.exists()
-        or backup.is_symlink()
-    ):
-        raise FileExistsError(target)
-    target.rename(backup)
-    try:
-        create()
-    except Exception:
-        backup.rename(target)
-        raise
-
-
-def replace_link(source: Path, target: Path) -> None:
-    _with_backup(target, partial(link_to, source, target))
-
-
-def replace_empty_dir(source: Path, target: Path) -> None:
-    target.rmdir()
-    try:
-        link_to(source, target)
-    except Exception:
-        target.mkdir()
-        raise
-
-
-def append_once(path: Path, text: str) -> None:
-    if not parent_ready(path):
-        return
-    current = path.read_text() if path.exists() else ""
-    if text not in current:
-        with path.open("a") as output:
-            if current and not current.endswith("\n"):
-                output.write("\n")
-            output.write(text + "\n")
-
-
-def inject(path: Path, marker: str, text: str, before: bool = False) -> None:
-    content = path.read_text()
-    if text.rstrip() in content:
-        return
-    lines = content.splitlines(keepends=True)
-    index = next((i for i, line in enumerate(lines) if marker in line), None)
-    if index is None:
-        raise ValueError(f"Missing {marker} in {path}")
-    if not lines[index].endswith("\n"):
-        lines[index] += "\n"
-    lines.insert(index if before else index + 1, text.rstrip() + "\n")
-    path.write_text("".join(lines))
 
 
 def _windows_path(source: Path) -> str:
@@ -159,7 +94,7 @@ def directory(
             need=_parent(target),
         )
         def mkdir() -> None:
-            if target.parent in _directories and not parent_ready(target):
+            if target.parent in _directories and not ops.parent_ready(target):
                 return
             target.mkdir(mode=mode, parents=True, exist_ok=True)
 
@@ -348,7 +283,7 @@ def _link(
 
             @setup_link_action(name)
             def create(source: Path = source) -> None:
-                link_to(source, target, hard)
+                ops.link_to(source, target, hard)
 
             initial = initial or create
         return initial
@@ -360,7 +295,7 @@ def _link(
                 "backup_" + name if choices else "backup_and_link", once=True
             )
             def backup(source: Path = source) -> None:
-                replace_link(source, target)
+                ops.replace_link(source, target)
 
         # A custom config already satisfies readers. Never force a backup.
         return prerequisite(str(path), target.is_file)
@@ -369,7 +304,7 @@ def _link(
 
         @setup_link_action("replace_empty_dir", once=True)
         def replace() -> None:
-            replace_empty_dir(sources["link"], target)
+            ops.replace_empty_dir(sources["link"], target)
 
         return replace
     return None
@@ -409,7 +344,7 @@ def patch_if_exists(
     )
     def patch() -> None:
         if target.exists():
-            inject(target, marker, snippet, before)
+            ops.inject(target, marker, snippet, before)
 
     return patch
 
@@ -430,7 +365,7 @@ def copy_file(
         return None
 
     def write(source: Path, open_mode: str) -> None:
-        if not parent_ready(target):
+        if not ops.parent_ready(target):
             return
         data = source.read_bytes()
         with target.open(open_mode) as output:
@@ -488,7 +423,7 @@ def copy_file(
             @conflict("backup_" + name)
             def backup(source: Path = source) -> None:
                 if source.read_bytes() != target.read_bytes():
-                    _with_backup(target, partial(write, source, "xb"))
+                    ops._with_backup(target, partial(write, source, "xb"))
 
         return initial
 
