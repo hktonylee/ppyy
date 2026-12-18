@@ -6,7 +6,7 @@ import pytest
 
 import ppyy
 from ppyy import execute_interactively
-from ppyy._picker import Row, pick
+from ppyy._picker import Row, _matches, pick
 
 
 @pytest.fixture
@@ -885,6 +885,41 @@ def test_search_refreshes_when_action_removes_match(terminal):
     lines = [args[2] for args, _ in terminal.addstr.call_args_list]
     assert any(line.startswith("/ta   No match") for line in lines)
     assert lines[-2].startswith("> first")
+
+
+def test_search_colors_fuzzy_letters_until_exit(terminal, monkeypatch):
+    monkeypatch.setattr(curses, "use_default_colors", Mock())
+    pair = Mock()
+    monkeypatch.setattr(curses, "init_pair", pair)
+    monkeypatch.setattr(curses, "color_pair", lambda n: 256)
+    rows = [Row("  Syncthing update settings")]
+    terminal.getch.side_effect = [ord("/"), ord("q")]
+    terminal.get_wch.side_effect = [*"chat", "\x1b"]
+    assert not pick(terminal, lambda: rows, Mock(), Mock())
+    pair.assert_called_once_with(1, curses.COLOR_CYAN, -1)
+    draws = [args for args, _ in terminal.chgat.call_args_list]
+    style = curses.A_REVERSE | curses.A_BOLD | 256
+    assert sorted(draws[-5:-1]) == [(0, x, 1, style) for x in (7, 9, 17, 18)]
+    assert draws[-1][-1] == curses.A_REVERSE
+
+
+def test_search_marks_best_match_and_section():
+    rows = [Row("Tools", header=True), Row("  Straße chat", status="✓")]
+    assert _matches(rows, "tool ss chat") == ([1], {0: {0, 1, 2, 3}, 1: {6, 9, 10, 11, 12}})
+    assert _matches([Row("cat chat")], "chat") == ([0], {0: {4, 5, 6, 7}})
+    assert _matches(rows, "missing") == ([], {})
+
+
+def test_search_underlines_without_color_and_clips(terminal, monkeypatch):
+    monkeypatch.setattr(curses, "use_default_colors", Mock(side_effect=curses.error))
+    terminal.getmaxyx.return_value = (5, 32)
+    terminal.getch.side_effect = [ord("/"), ord("q")]
+    terminal.get_wch.side_effect = ["a", "\x1b"]
+    rows = [Row("a"), Row("a"), Row("very long row with a")]
+    assert not pick(terminal, lambda: rows, Mock(), Mock())
+    marks = [args for args, _ in terminal.chgat.call_args_list if args[2] == 1]
+    style = curses.A_BOLD | curses.A_UNDERLINE
+    assert marks == [(0, 2, 1, style | curses.A_REVERSE), (1, 2, 1, style)]
 
 
 def test_search_ranking_and_wraparound(terminal):

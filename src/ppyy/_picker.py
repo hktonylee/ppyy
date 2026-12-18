@@ -4,7 +4,8 @@ import curses
 from bisect import bisect_left, bisect_right
 from contextlib import suppress
 from dataclasses import dataclass
-from typing import Callable, Dict, List, Optional, Tuple
+from operator import itemgetter
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 
 @dataclass
@@ -26,6 +27,8 @@ def _draw(
     prompt: str = "",
     *,
     center: bool = False,
+    highlights: Optional[Dict[int, Set[int]]] = None,
+    match_style: int = 0,
     hide_completed: bool = False,
 ) -> Tuple[int, int, List[int]]:
     height, width = screen.getmaxyx()
@@ -53,7 +56,7 @@ def _draw(
         for i, name in enumerate(row.options[:-1]):
             widths[i] = max(widths.get(i, 0), len(name) + 2)
 
-    for position, row in zip(positions, rows):
+    for i, (position, row) in enumerate(zip(positions, rows)):
         y = position - top
         if not 0 <= y < count:
             continue
@@ -76,7 +79,13 @@ def _draw(
             line = line[:column].ljust(column) + choices
         screen.addstr(y, 0, line[: max(0, width - 1)], style)
         if active and highlight_width:
-            screen.chgat(y, 0, highlight_width, style | curses.A_REVERSE)
+            style |= curses.A_REVERSE
+            screen.chgat(y, 0, highlight_width, style)
+        if highlights:
+            for offset in highlights.get(i, ()):
+                x = len(prefix) + offset
+                if x < min(status_column, width - 1):
+                    screen.chgat(y, x, 1, style | match_style)
     if height > 1:
         toggle = "Show" if hide_completed else "Hide"
         hints = (
@@ -103,34 +112,60 @@ def _clicked_row(top: int, page: int, positions: List[int]) -> Optional[int]:
     return None
 
 
-def _score(word: str, name: str) -> int:
-    if name == word:
-        return 4
-    if name.startswith(word):
-        return 3
-    if word in name:
-        return 2
-    letters = iter(name)
-    return int(all(char in letters for char in word))
+def _match_style() -> int:
+    try:
+        curses.use_default_colors()
+        curses.init_pair(1, curses.COLOR_CYAN, -1)
+        return curses.color_pair(1) | curses.A_BOLD
+    except curses.error:
+        return curses.A_UNDERLINE | curses.A_BOLD
 
 
-def _matches(rows: List[Row], query: str) -> List[int]:
+def _score(word: str, name: str) -> Tuple[int, List[int]]:
+    start = name.find(word)
+    if start >= 0:
+        score = 4 if name == word else 3 if start == 0 else 2
+        return score, list(range(start, start + len(word)))
+    positions = []
+    start = 0
+    for char in word:
+        index = name.find(char, start)
+        if index < 0:
+            return 0, []
+        positions.append(index)
+        start = index + 1
+    return 1, positions
+
+
+def _matches(rows: List[Row], query: str) -> Tuple[List[int], Dict[int, Set[int]]]:
     words = query.casefold().split()
-    sections: List[str] = []
+    sections: List[int] = []
     ranked = []
+    highlights: Dict[int, Set[int]] = {}
+    scores = []
     for i, row in enumerate(rows):
         name = row.label.lstrip()
         depth = (len(row.label) - len(name)) // 2
         del sections[depth:]
-        name = name.casefold()
-        scores = [
-            max(_score(word, part) for part in [name, *sections]) for word in words
-        ]
-        if all(scores):
-            ranked.append((-sum(scores), i))
+        folded = name.casefold()
+        scores.append([(*_score(word, folded), i) for word in words])
+        # Each word can match the row itself or any parent section.
+        parts = [scores[i], *(scores[parent] for parent in sections)]
+        best = [max(candidates, key=itemgetter(0)) for candidates in zip(*parts)]
+        if all(score for score, _, _ in best):
+            ranked.append((-sum(score for score, _, _ in best), i))
+            for _, positions, part in best:
+                highlights.setdefault(part, set()).update(positions)
         if row.header:
-            sections.append(name)
-    return [i for _, i in sorted(ranked)]
+            sections.append(i)
+
+    # Case folding can expand one displayed character into several letters.
+    for part, offsets in highlights.items():
+        label = rows[part].label
+        columns = [i for i, char in enumerate(label) for _ in char.casefold()]
+        indent = len(label) - len(label.lstrip())
+        highlights[part] = {columns[indent + offset] for offset in offsets}
+    return [i for _, i in sorted(ranked)], highlights
 
 
 def _search(
@@ -143,6 +178,8 @@ def _search(
     origin = cursor
     query = ""
     matches = [cursor]
+    highlights: Dict[int, Set[int]] = {}
+    match_style = _match_style()
     index = 0
     while True:
         status = f"{index + 1}/{len(matches)}" if matches else "No match"
@@ -159,6 +196,8 @@ def _search(
             False,
             prompt,
             center=bool(query.strip() and matches),
+            highlights=highlights,
+            match_style=match_style,
         )
         key = screen.get_wch()
         if key == curses.KEY_MOUSE:
@@ -189,7 +228,7 @@ def _search(
             query += key
         else:
             continue
-        matches = _matches(rows, query) if query.strip() else [origin]
+        matches, highlights = _matches(rows, query) if query.strip() else ([origin], {})
         index = matches.index(cursor) if query == previous and cursor in matches else 0
         if matches:
             cursor = matches[index]

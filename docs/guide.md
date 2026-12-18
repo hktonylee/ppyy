@@ -278,7 +278,8 @@ or output uses numbered prompts instead, where an empty answer cancels.
 
 Press **/** to search item and section names as you type. Each word matches
 letters in order, ignoring case. Words can appear in any order, so `hpf ext`
-finds **hyperfine** under **Extra**. Press **Enter** or ↓ for the next
+finds **hyperfine** under **Extra**. Matched letters appear in cyan or
+underlined on terminals without color. Press **Enter** or ↓ for the next
 match and ↑ for the previous one. Matches wrap around and stay centered
 when space allows. **Tab** jumps to the highlighted row without running
 anything. **Esc** closes search and keeps the current highlight and scroll position.
