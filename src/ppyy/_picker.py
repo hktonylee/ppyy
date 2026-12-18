@@ -19,6 +19,26 @@ class Row:
     error: str = ""
 
 
+@dataclass(frozen=True)
+class _Colors:
+    match: int = curses.A_UNDERLINE
+    section: int = 0
+    enabled: int = 0
+    unknown: int = 0
+
+
+def _colors() -> _Colors:
+    try:
+        _, background = curses.pair_content(0)
+        for pair, foreground in enumerate(
+            (curses.COLOR_CYAN, curses.COLOR_BLUE, curses.COLOR_GREEN, curses.COLOR_YELLOW), 1
+        ):
+            curses.init_pair(pair, foreground, background)
+        return _Colors(*(curses.color_pair(i) for i in range(1, 5)))
+    except (curses.error, ValueError):
+        return _Colors()
+
+
 def _draw(
     screen: "curses.window",
     rows: List[Row],
@@ -30,7 +50,7 @@ def _draw(
     query: Optional[str] = None,
     center: bool = False,
     highlights: Optional[Dict[int, Set[int]]] = None,
-    match_style: int = 0,
+    colors: _Colors,
     hide_completed: bool = False,
 ) -> Tuple[int, int, List[int]]:
     height, width = screen.getmaxyx()
@@ -63,7 +83,7 @@ def _draw(
         if not 0 <= y < count:
             continue
         active = position == current
-        style = curses.A_BOLD if row.header else curses.A_NORMAL
+        style = (curses.A_BOLD | colors.section) if row.header else curses.A_NORMAL
         prefix = "> " if active else "  "
         line = prefix + row.label
         if show_status and not row.header:
@@ -83,11 +103,22 @@ def _draw(
         if active and highlight_width:
             style |= curses.A_REVERSE
             screen.chgat(y, 0, highlight_width, style)
+        if show_status and not row.header and row.status:
+            color = colors.enabled if row.status == "✓" else colors.unknown
+            if color:
+                screen.chgat(y, status_column, 1, style | color)
+        if row.options and colors.enabled:
+            selected = row.options[row.selected]
+            start = column + choices.index(f"[{selected}]")
+            if start < width - 1:
+                color = colors.unknown if selected in ("skip", "off", "mixed") else colors.enabled
+                screen.chgat(y, start, min(len(selected) + 2, width - 1 - start), color)
         if highlights:
             for offset in highlights.get(i, ()):
                 x = len(prefix) + offset
                 if x < min(status_column, width - 1):
-                    screen.chgat(y, x, 1, style | match_style)
+                    match = (style & ~curses.A_COLOR) | curses.A_BOLD | colors.match
+                    screen.chgat(y, x, 1, match)
     if height > 1:
         toggle = "Show" if hide_completed else "Hide"
         hints = (
@@ -130,15 +161,6 @@ def _clicked_row(top: int, page: int, positions: List[int]) -> Optional[int]:
     if index < len(positions) and positions[index] == line:
         return index
     return None
-
-
-def _match_style() -> int:
-    try:
-        curses.use_default_colors()
-        curses.init_pair(1, curses.COLOR_CYAN, -1)
-        return curses.color_pair(1) | curses.A_BOLD
-    except curses.error:
-        return curses.A_UNDERLINE | curses.A_BOLD
 
 
 def _score(word: str, name: str) -> Tuple[int, List[int]]:
@@ -194,12 +216,12 @@ def _search(
     cursor: int,
     top: int,
     update: Callable[[int, int], int],
+    colors: _Colors,
 ) -> Tuple[int, int]:
     origin = cursor
     query = ""
     matches = [cursor]
     highlights: Dict[int, Set[int]] = {}
-    match_style = _match_style()
     index = 0
     while True:
         status = f"{index + 1}/{len(matches)}" if matches else "No match"
@@ -213,7 +235,7 @@ def _search(
             query=query,
             center=bool(query.strip() and matches),
             highlights=highlights,
-            match_style=match_style,
+            colors=colors,
         )
         key = screen.get_wch()
         if key == curses.KEY_MOUSE:
@@ -277,6 +299,7 @@ def pick(
     rows = plan.copy()
     if not plan:
         return False
+    colors = _colors()
     with suppress(curses.error):
         curses.mousemask(curses.BUTTON1_PRESSED)
     cursor = next((i for i, row in enumerate(plan) if row.options), 0)
@@ -309,7 +332,7 @@ def pick(
 
     while True:
         top, page, positions = _draw(
-            screen, rows, cursor, top, saved, error, hide_completed=hide_completed
+            screen, rows, cursor, top, saved, error, colors=colors, hide_completed=hide_completed
         )
         key = screen.getch()
         error = ""
@@ -331,7 +354,7 @@ def pick(
             if clicked is not None:
                 cursor = clicked
         elif key == ord("/"):
-            cursor, top = _search(screen, rows, cursor, top, update)
+            cursor, top = _search(screen, rows, cursor, top, update, colors)
         elif key == curses.KEY_DOWN:
             cursor = min(cursor + 1, len(rows) - 1)
         elif key == curses.KEY_UP:

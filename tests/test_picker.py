@@ -934,19 +934,48 @@ def test_search_scrolls_wide_characters(terminal):
 
 
 def test_search_colors_fuzzy_letters_until_exit(terminal, monkeypatch):
-    monkeypatch.setattr(curses, "use_default_colors", Mock())
+    monkeypatch.setattr(curses, "pair_content", lambda n: (7, 0))
     pair = Mock()
     monkeypatch.setattr(curses, "init_pair", pair)
     monkeypatch.setattr(curses, "color_pair", lambda n: 256)
-    rows = [Row("  Syncthing update settings")]
+    rows = [Row("  Syncthing update settings", status="")]
     terminal.getch.side_effect = [ord("/"), ord("q")]
     terminal.get_wch.side_effect = [*"chat", "\x1b"]
     assert not pick(terminal, lambda: rows, Mock(), Mock())
-    pair.assert_called_once_with(1, curses.COLOR_CYAN, -1)
+    pair.assert_any_call(1, curses.COLOR_CYAN, 0)
     draws = [args for args, _ in terminal.chgat.call_args_list if args[0] == 0]
     style = curses.A_REVERSE | curses.A_BOLD | 256
     assert sorted(draws[-5:-1]) == [(0, x, 1, style) for x in (7, 9, 17, 18)]
     assert draws[-1][-1] == curses.A_REVERSE
+
+
+def test_search_preserves_picker_colors(terminal, monkeypatch):
+    monkeypatch.setattr(curses, "pair_content", lambda n: (7, 0))
+    pair = Mock()
+    monkeypatch.setattr(curses, "init_pair", pair)
+    monkeypatch.setattr(curses, "color_pair", lambda n: n << 8)
+    rows = [
+        Row("Trackpad", ("off", "on"), header=True),
+        Row("  Built-in", status="✓"),
+        Row("  Other", ("skip", "apply"), selected=1),
+    ]
+    terminal.getch.side_effect = [ord("/"), ord("q")]
+    terminal.get_wch.side_effect = ["t", "\x1b"]
+    assert not pick(terminal, lambda: rows, Mock(), Mock())
+    assert pair.call_count == 4
+    draws = [args for args, _ in terminal.chgat.call_args_list]
+    for expected in [
+        (0, 0, 15, curses.A_BOLD | curses.A_REVERSE | 512),
+        (0, 20, 5, 1024),
+        (1, 14, 1, 768),
+        (2, 14, 1, 1024),
+        (2, 27, 7, 768),
+    ]:
+        assert draws.count(expected) == 4
+    assert (0, 2, 1, curses.A_BOLD | curses.A_REVERSE | 256) in draws
+    terminal.getmaxyx.return_value = (5, 6)
+    terminal.getch.side_effect = [ord("q")]
+    assert not pick(terminal, lambda: rows, Mock(), Mock())
 
 
 def test_search_marks_best_match_and_section():
@@ -957,7 +986,7 @@ def test_search_marks_best_match_and_section():
 
 
 def test_search_underlines_without_color_and_clips(terminal, monkeypatch):
-    monkeypatch.setattr(curses, "use_default_colors", Mock(side_effect=curses.error))
+    monkeypatch.setattr(curses, "pair_content", Mock(side_effect=curses.error))
     terminal.getmaxyx.return_value = (5, 32)
     terminal.getch.side_effect = [ord("/"), ord("q")]
     terminal.get_wch.side_effect = ["a", "\x1b"]
