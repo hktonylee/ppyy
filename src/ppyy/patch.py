@@ -29,6 +29,28 @@ def _search(marker: Matcher, content: str) -> Optional[Tuple[int, int]]:
     return match.span()
 
 
+def _conditional(marker: Matcher, patcher: Patcher, *, present: bool) -> Patcher:
+    if marker == "":
+        raise ValueError("Marker must be nonempty")
+
+    def apply(content: str) -> str:
+        if (_search(marker, content) is not None) == present:
+            return patcher(content)
+        return content
+
+    return apply
+
+
+def if_contains(marker: Matcher, patcher: Patcher) -> Patcher:
+    """Run patcher only when marker matches anywhere in the current text."""
+    return _conditional(marker, patcher, present=True)
+
+
+def if_not_contains(marker: Matcher, patcher: Patcher) -> Patcher:
+    """Run patcher only when marker is absent from the current text."""
+    return _conditional(marker, patcher, present=False)
+
+
 def _inline(marker: Matcher, text: str, operation: str) -> Patcher:
     if marker == "" or (operation == "replace" and not text):
         raise ValueError("Marker and replacement must be nonempty")

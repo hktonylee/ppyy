@@ -80,3 +80,34 @@ def test_nested_composition():
     )
     assert edit("a") == "(ab)"
     assert edit("(ab)") == "(ab)"
+
+
+@pytest.mark.parametrize(
+    "marker", ["a.b", re.compile(r"^A\.B$", re.IGNORECASE | re.MULTILINE)]
+)
+def test_conditional_patches(marker):
+    edit = p.compose(p.insert_before("end", "["), p.insert_after("end", "]"))
+    present = p.if_contains(marker, edit)
+    absent = p.if_not_contains(marker, edit)
+    assert present("start\na.b\nend") == "start\na.b\n[end]"
+    assert absent("start\naxb\nend") == "start\naxb\n[end]"
+    # Skipped edits would raise if evaluated without their own marker.
+    assert present("axb") == "axb"
+    assert absent("a.b") == "a.b"
+
+
+@pytest.mark.parametrize("condition", [p.if_contains, p.if_not_contains])
+def test_conditional_invalid_marker(condition):
+    with pytest.raises(ValueError, match="nonempty"):
+        condition("", p.compose())
+    with pytest.raises(ValueError, match="Zero-width"):
+        condition(re.compile("^"), p.compose())("abc")
+
+
+def test_conditions_see_previous_edits():
+    edit = p.compose(
+        p.if_not_contains("enabled", p.insert_line_before("end", "enabled")),
+        p.if_contains("enabled", p.insert_after("end", ".")),
+    )
+    assert edit("end") == "enabled\nend."
+    assert edit("enabled\ncustom\nend.") == "enabled\ncustom\nend."

@@ -163,7 +163,15 @@ pp.files.patch_if_exists(
 )
 ```
 
-Each edit takes `(marker, text)`. Strings match literally. Compiled regexes
+Use `p.if_contains(marker, patcher)` or `p.if_not_contains(marker, patcher)`
+to run an edit or group only when a marker is present or absent anywhere
+in the current text. Conditions see the results of earlier edits.
+
+```python
+p.if_not_contains("source local.sh", p.insert_line_before("# end", "source local.sh"))
+```
+
+Each unconditional edit takes `(marker, text)`. Strings match literally. Compiled regexes
 use `search`. Only the first match is edited. Text is always literal.
 
 - `insert_line_before`, `insert_line_after` and `replace_line` search each
