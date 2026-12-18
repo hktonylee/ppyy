@@ -26,6 +26,7 @@ def _draw(
     prompt: str = "",
     *,
     center: bool = False,
+    hide_completed: bool = False,
 ) -> Tuple[int, int, List[int]]:
     height, width = screen.getmaxyx()
     screen.erase()
@@ -77,8 +78,9 @@ def _draw(
         if active and highlight_width:
             screen.chgat(y, 0, highlight_width, style | curses.A_REVERSE)
     if height > 1:
+        toggle = "Show" if hide_completed else "Hide"
         hints = (
-            "Enter Run   s Save   q/Esc Quit   / Find   ↑↓ Move   ←→ Choose   PgUp/PgDn"
+            f"Enter Run  s Save  q/Esc Quit  . {toggle} done  / Find  ↑↓ Move  ←→ Set  PgUp/PgDn"
         )
         if saved:
             hints = "Saved   " + hints
@@ -181,23 +183,44 @@ def _search(
                 cursor = matches[0]
 
 
+def _pending_indices(rows: List[Row]) -> List[int]:
+    # Walk backwards so a header survives only if it has a visible child.
+    indices = []
+    next_indent = 0
+    for index in reversed(range(len(rows))):
+        row = rows[index]
+        indent = len(row.label) - len(row.label.lstrip())
+        if row.header:
+            if next_indent <= indent:
+                continue
+        elif row.status == "✓":
+            continue
+        indices.append(index)
+        next_indent = indent
+    return indices[::-1]
+
+
 def pick(
     screen: "curses.window",
     review: Callable[[], List[Row]],
     change: Callable[[int, int], None],
     save: Callable[[], None],
 ) -> bool:
-    rows = review()
-    if not rows:
+    rows = plan = review()
+    if not plan:
         return False
     with suppress(curses.error):
         curses.mousemask(curses.BUTTON1_PRESSED)
-    cursor = next((i for i, row in enumerate(rows) if row.options), 0)
+    cursor = next((i for i, row in enumerate(plan) if row.options), 0)
     top = 0
     saved = False
     error = ""
+    hide_completed = False
+    indices = list(range(len(plan)))
     while True:
-        top, page, positions = _draw(screen, rows, cursor, top, saved, error)
+        top, page, positions = _draw(
+            screen, rows, cursor, top, saved, error, hide_completed=hide_completed
+        )
         key = screen.getch()
         error = ""
         if key in (10, 13, curses.KEY_ENTER):
@@ -231,15 +254,23 @@ def pick(
         elif key == curses.KEY_PPAGE:
             top -= page
             cursor = max(bisect_right(positions, positions[cursor] - page) - 1, 0)
-        elif key in (curses.KEY_LEFT, curses.KEY_RIGHT):
-            row = rows[cursor]
-            if row.options:
+        elif key == ord(".") or (
+            key in (curses.KEY_LEFT, curses.KEY_RIGHT) and rows[cursor].options
+        ):
+            target = indices[cursor] if indices else 0
+            if key == ord("."):
+                hide_completed = not hide_completed
+            else:
+                row = rows[cursor]
                 delta = 1 if key == curses.KEY_RIGHT else -1
                 selection = (
                     int(delta > 0)
                     if row.header
                     else (row.selected + delta) % len(row.options)
                 )
-                change(cursor, selection)
-                rows = review()
+                change(target, selection)
+                plan = review()
                 save()
+            indices = _pending_indices(plan) if hide_completed else list(range(len(plan)))
+            rows = [plan[i] for i in indices] or [Row("All tasks completed", status="")]
+            cursor = min(bisect_left(indices, target), len(rows) - 1)

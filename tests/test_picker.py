@@ -95,6 +95,43 @@ def test_all_done(terminal):
     assert terminal.addstr.call_args_list[0][0][2] == "> done  ✓"
 
 
+def test_toggle_completed_preserves_selection_and_edit_target(terminal):
+    rows = [
+        Row("Done", header=True),
+        Row("  old", status="✓"),
+        Row("Tools", ("off", "on"), header=True),
+        Row("  Installed", header=True),
+        Row("    ready", status="✓"),
+        Row("  pending", ("skip", "apply"), status=""),
+    ]
+    change, save = Mock(), Mock()
+    terminal.getch.side_effect = [
+        ord("."), curses.KEY_DOWN, curses.KEY_RIGHT, ord("."), ord("q")
+    ]
+    assert not pick(terminal, lambda: rows, change, save)
+    change.assert_called_once_with(5, 1)
+    save.assert_called_once_with()
+    lines = [args[2] for args, _ in terminal.addstr.call_args_list]
+    assert ". Hide done" in lines[6]
+    assert lines[7].startswith("> Tools")
+    assert lines[8].strip().startswith("pending")
+    assert ". Show done" in lines[9]
+    assert lines[-2].startswith(">   pending")
+    assert ". Hide done" in lines[-1]
+
+
+def test_toggle_all_completed(terminal):
+    rows = [Row("Tools", header=True), Row("  ready", status="✓")]
+    change, save = Mock(), Mock()
+    terminal.getch.side_effect = [ord("."), curses.KEY_RIGHT, ord("."), 10]
+    assert pick(terminal, lambda: rows, change, save)
+    change.assert_not_called()
+    save.assert_not_called()
+    lines = [args[2] for args, _ in terminal.addstr.call_args_list]
+    assert lines[3].startswith("> All tasks completed")
+    assert "ready" in lines[-2]
+
+
 def test_highlight_ends_at_status_on_every_row(terminal):
     rows = [
         Row("Basic", ("off", "on"), header=True),

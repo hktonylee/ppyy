@@ -263,9 +263,11 @@ Numbered prompts ask again for missing prerequisites. A blank answer cancels.
     Python             off   [on]
 >     IPython          skip  [uv]
 
-Enter Run   s Save   q/Esc Quit   / Find   ↑↓ Move   ←→ Choose   PgUp/PgDn
+Enter Run  s Save  q/Esc Quit  . Hide done  / Find  ↑↓ Move  ←→ Set  PgUp/PgDn
 ```
 
+Press **.** to hide completed rows and empty sections. Press **.** again to
+show them. Search follows the visible list. This toggle lasts for this session.
 Left-click a row to highlight it without changing its choice. During search,
 clicking a row jumps to it and closes search.
 Use ↑/↓ to move one row or **Page Up**/**Page Down** to move one screen.
