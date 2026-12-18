@@ -2,8 +2,9 @@
 
 import curses
 from bisect import bisect_left, bisect_right
+from contextlib import suppress
 from dataclasses import dataclass
-from typing import Callable, Dict, List, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 
 @dataclass
@@ -82,6 +83,20 @@ def _draw(
     return top, count, positions
 
 
+def _clicked_row(top: int, page: int, positions: List[int]) -> Optional[int]:
+    try:
+        _, _, y, _, buttons = curses.getmouse()
+    except curses.error:
+        return None
+    if not buttons & curses.BUTTON1_PRESSED or not 0 <= y < page:
+        return None
+    line = top + y
+    index = bisect_left(positions, line)
+    if index < len(positions) and positions[index] == line:
+        return index
+    return None
+
+
 def _score(word: str, name: str) -> int:
     if name == word:
         return 4
@@ -126,8 +141,13 @@ def _search(
             if query.strip()
             else "/   Search names and sections   Esc Cancel"
         )
-        top, _, _ = _draw(screen, rows, cursor, top, False, prompt)
+        top, page, positions = _draw(screen, rows, cursor, top, False, prompt)
         key = screen.get_wch()
+        if key == curses.KEY_MOUSE:
+            clicked = _clicked_row(top, page, positions)
+            if clicked is not None:
+                return clicked, top
+            continue
         if key == "\x1b":
             return origin
         if key in ("\n", "\r", curses.KEY_ENTER) and matches:
@@ -157,6 +177,8 @@ def pick(
     rows = review()
     if not rows:
         return False
+    with suppress(curses.error):
+        curses.mousemask(curses.BUTTON1_PRESSED)
     cursor = next((i for i, row in enumerate(rows) if row.options), 0)
     top = 0
     saved = False
@@ -178,6 +200,10 @@ def pick(
         saved = key == ord("s")
         if saved:
             save()
+        elif key == curses.KEY_MOUSE:
+            clicked = _clicked_row(top, page, positions)
+            if clicked is not None:
+                cursor = clicked
         elif key == ord("/"):
             cursor, top = _search(screen, rows, cursor, top)
         elif key == curses.KEY_DOWN:

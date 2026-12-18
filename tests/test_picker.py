@@ -250,6 +250,66 @@ def test_option_text_stays_aligned(terminal, selected):
     assert f"[{rows[2].options[selected]}]" in lines[2]
 
 
+def test_mouse_selects_scrolled_row_without_changing_choice(terminal, monkeypatch):
+    rows = [
+        Row("Basic", header=True),
+        Row("  tool", ("skip", "install")),
+        Row("Git", ("off", "on"), header=True),
+        Row("  config", ("skip", "link")),
+    ]
+    mask = Mock()
+    monkeypatch.setattr(curses, "mousemask", mask)
+    monkeypatch.setattr(
+        curses, "getmouse", lambda: (0, 25, 0, 0, curses.BUTTON1_PRESSED)
+    )
+    terminal.getmaxyx.return_value = (4, 80)
+    terminal.getch.side_effect = [curses.KEY_DOWN, curses.KEY_MOUSE, ord("q")]
+    change, save = Mock(), Mock()
+    assert not pick(terminal, lambda: rows, change, save)
+    mask.assert_called_once_with(curses.BUTTON1_PRESSED)
+    assert terminal.chgat.call_args[0][0] == 0
+    change.assert_not_called()
+    save.assert_not_called()
+
+
+def test_mouse_ignores_non_rows_and_other_buttons(terminal, monkeypatch):
+    rows = [Row("Tools", header=True), Row("Git", header=True)]
+    terminal.getmaxyx.return_value = (6, 80)
+    events = [
+        (0, 0, 2, 0, curses.BUTTON1_PRESSED),
+        (0, 0, 1, 0, curses.BUTTON1_PRESSED),
+        (0, 0, 4, 0, curses.BUTTON1_PRESSED),
+        (0, 0, 5, 0, curses.BUTTON1_PRESSED),
+        (0, 0, 0, 0, curses.BUTTON3_PRESSED),
+        curses.error(),
+    ]
+    monkeypatch.setattr(curses, "getmouse", Mock(side_effect=events))
+    terminal.getch.side_effect = [curses.KEY_MOUSE] * len(events) + [27]
+    assert not pick(terminal, lambda: rows, Mock(), Mock())
+    assert [call[0][0] for call in terminal.chgat.call_args_list] == [0] + [2] * len(
+        events
+    )
+
+
+def test_click_jumps_from_search(terminal, monkeypatch):
+    rows = [Row("first", ("skip", "run")), Row("second", ("skip", "run"))]
+    monkeypatch.setattr(
+        curses,
+        "getmouse",
+        Mock(
+            side_effect=[
+                (0, 0, 9, 0, curses.BUTTON1_PRESSED),
+                (0, 0, 1, 0, curses.BUTTON1_PRESSED),
+            ]
+        ),
+    )
+    terminal.getch.side_effect = [ord("/"), curses.KEY_RIGHT, ord("q")]
+    terminal.get_wch.side_effect = ["f", curses.KEY_MOUSE, curses.KEY_MOUSE]
+    change = Mock()
+    assert not pick(terminal, lambda: rows, change, Mock())
+    change.assert_called_once_with(1, 1)
+
+
 def test_section_gap_is_skipped_when_scrolling(terminal):
     rows = [
         Row("Basic", header=True),

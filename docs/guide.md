@@ -266,6 +266,8 @@ Numbered prompts ask again for missing prerequisites. A blank answer cancels.
 Enter Run   s Save   q/Esc Quit   / Find   ↑↓ Move   ←→ Choose   PgUp/PgDn
 ```
 
+Left-click a row to highlight it without changing its choice. During search,
+clicking a row jumps to it and closes search.
 Use ↑/↓ to move one row or **Page Up**/**Page Down** to move one screen.
 Use ←/→ to cycle choices. The tree updates immediately.
 Press **s** to save current choices and keep editing, **Enter** to execute,
