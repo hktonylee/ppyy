@@ -1040,6 +1040,17 @@ def test_footer_keeps_keys_bold_and_descriptions_normal(terminal, width):
     assert descriptions == [normal, search, search, normal]
 
 
+def test_cursor_only_visible_in_search_field(terminal, monkeypatch):
+    visibility = Mock()
+    monkeypatch.setattr(curses, "curs_set", visibility)
+    terminal.getch.side_effect = [ord("/"), ord("q")]
+    terminal.get_wch.side_effect = ["a", "\x1b"]
+    terminal.getyx.side_effect = [(9, 60), (9, 61)]
+    assert not pick(terminal, lambda: [Row("abc")], Mock(), Mock())
+    assert visibility.call_args_list == [call(0), call(1), call(1), call(0)]
+    terminal.move.assert_any_call(9, 61)
+
+
 @pytest.mark.parametrize("width", [80, 32, 10])
 def test_search_input_after_menu(terminal, width):
     terminal.getmaxyx.return_value = (5, width)

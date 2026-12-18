@@ -156,9 +156,11 @@ def _draw(
                 start -= 1
             field = query[start:]
             screen.addstr(height - 1, 0, prefix + field, curses.A_BOLD)
+            query_end = screen.getyx()
             menu = prefix[len(prompt) :].lstrip()
             _style_descriptions(screen, height - 1, menu, len(prefix) - len(menu))
             screen.chgat(height - 1, len(prefix), size, curses.A_REVERSE)
+            screen.move(*query_end)
         else:
             line = (prompt or hints)[: width - 1]
             screen.addstr(height - 1, 0, line, curses.A_BOLD)
@@ -180,6 +182,8 @@ def _draw(
             x = (width - len(message)) // 2
             screen.addstr(y, x, message, curses.A_BOLD | colors.enabled)
         screen.move(*cursor_position)
+    with suppress(curses.error):
+        curses.curs_set(int(query is not None and height > 1 and width > 1))
     screen.refresh()
     return top, count, positions
 
