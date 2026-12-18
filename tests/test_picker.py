@@ -946,6 +946,13 @@ def test_completion_after_review_skips_selected_branch(terminal, tmp_path):
     assert ppyy._decisions.load(state) == {"Tools / tool": ppyy._setup._key(install)}
 
 
+def test_search_enter_closes_without_matches(terminal):
+    terminal.getch.side_effect = [ord("/"), ord("q")]
+    terminal.get_wch.side_effect = ["z", "\n"]
+    assert not pick(terminal, lambda: [Row("tool")], Mock(), Mock())
+    assert "Enter/Esc Close" in terminal.addstr.call_args_list[-3][0][2]
+
+
 def test_search_jumps_to_nested_item_without_running(terminal):
     rows = [
         Row("Basic", ("off", "on"), header=True),
@@ -957,7 +964,7 @@ def test_search_jumps_to_nested_item_without_running(terminal):
     ]
     terminal.getmaxyx.return_value = (3, 80)
     terminal.getch.side_effect = [ord("/"), curses.KEY_RIGHT, ord("q")]
-    terminal.get_wch.side_effect = list("HPF  ext bas\n\t")
+    terminal.get_wch.side_effect = list("HPF  ext bas\t")
     change = Mock()
     assert not pick(terminal, lambda: rows, change, Mock())
     change.assert_called_once_with(3, 1)
@@ -978,7 +985,7 @@ def test_search_switches_actions_and_keeps_match(terminal):
 
     terminal.getch.side_effect = [ord("."), ord("/"), ord("q")]
     terminal.get_wch.side_effect = [
-        *"match", curses.KEY_RIGHT, "\n", curses.KEY_LEFT, curses.KEY_RIGHT,
+        *"match", curses.KEY_RIGHT, curses.KEY_DOWN, curses.KEY_LEFT, curses.KEY_RIGHT,
         "x", curses.KEY_LEFT, "\x1b",
     ]
     change = Mock(side_effect=selected.__setitem__)
@@ -1126,32 +1133,33 @@ def test_search_ranking_and_wraparound(terminal):
 
 
 @pytest.mark.parametrize("enter", ["\n", "\r", curses.KEY_ENTER])
-def test_search_enter_centers_next_match_and_wraps(terminal, enter):
+def test_search_enter_closes_on_current_match(terminal, enter):
     rows = [Row(str(i)) for i in range(20)]
     rows[4] = Row("Tools", header=True)
     rows[5] = Row("  match one")
     rows[14] = Row("match two")
     terminal.getch.side_effect = [ord("/"), ord("q")]
-    terminal.get_wch.side_effect = ["m", enter, enter, "\t"]
+    terminal.get_wch.side_effect = ["m", curses.KEY_DOWN, enter]
     assert not pick(terminal, lambda: rows, Mock(), Mock())
     active = [
         (call[0][0], call[0][2].split()[2])
         for call in terminal.addstr.call_args_list
         if call[0][2].startswith(">") and "match" in call[0][2]
     ]
-    assert active == [(4, "one"), (4, "two"), (4, "one"), (4, "one")]
+    assert active == [(4, "one"), (4, "two"), (4, "two")]
 
 
-def test_search_escape_keeps_highlight_and_scroll_after_backspace(terminal):
+@pytest.mark.parametrize("close", ["\x1b", "\n"])
+def test_search_close_keeps_highlight_and_scroll_after_backspace(terminal, close):
     rows = [Row(name) for name in ("first", "second", "third", "sql")]
     terminal.getmaxyx.return_value = (3, 80)
     terminal.getch.side_effect = [ord("/"), ord("q")]
     terminal.get_wch.side_effect = [
         curses.KEY_RESIZE,
         *"sqlx",
-        "\n",
+        curses.KEY_DOWN,
         curses.KEY_BACKSPACE,
-        "\x1b",
+        close,
     ]
     save = Mock()
     assert not pick(terminal, lambda: rows, Mock(), save)

@@ -133,7 +133,7 @@ def _draw(
             f"Enter Run  s Save  q/Esc Quit  . {toggle} done  / Find  ↑↓ Move  ←→ Set  PgUp/PgDn"
         )
         if query is not None and width > 1:
-            prefix = f"{prompt:<8}  Enter/↓ Next  ↑ Prev  ←→ Set  Tab Jump  Esc Close  "
+            prefix = f"{prompt:<8}  ↓ Next  ↑ Prev  ←→ Set  Tab Jump  Enter/Esc Close  "
             if len(prefix) + 12 >= width:
                 prefix = f"{prompt}  Esc Close  "
             if len(prefix) + 8 >= width:
@@ -274,12 +274,9 @@ def _search(
             if not scroll:
                 continue
             key = curses.KEY_DOWN if scroll > 0 else curses.KEY_UP
-        if key == "\x1b" or (key == "\t" and matches):
+        if key in ("\x1b", "\n", "\r", curses.KEY_ENTER) or (key == "\t" and matches):
             return cursor, top
-        if (
-            key in (curses.KEY_UP, curses.KEY_DOWN, "\n", "\r", curses.KEY_ENTER)
-            and matches
-        ):
+        if key in (curses.KEY_UP, curses.KEY_DOWN) and matches:
             index = (index + (-1 if key == curses.KEY_UP else 1)) % len(matches)
             cursor = matches[index]
             continue
