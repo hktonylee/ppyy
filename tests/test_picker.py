@@ -7,6 +7,7 @@ import pytest
 
 import ppyy
 from ppyy import execute_interactively
+from ppyy import _picker
 from ppyy._picker import Row, _matches, pick
 
 
@@ -363,13 +364,66 @@ def test_mouse_selects_scrolled_row_without_changing_choice(terminal, monkeypatc
     terminal.getch.side_effect = [curses.KEY_DOWN, curses.KEY_MOUSE, ord("q")]
     change, save = Mock(), Mock()
     assert not pick(terminal, lambda: rows, change, save)
-    mask.assert_called_once_with(curses.BUTTON1_PRESSED)
+    mask.assert_called_once_with(
+        curses.BUTTON1_PRESSED | curses.BUTTON4_PRESSED | _picker._WHEEL_DOWN
+    )
     assert terminal.chgat.call_args[0][0] == 0
     change.assert_not_called()
     save.assert_not_called()
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+def test_mouse_wheel_scrolls_rows_and_clamps_at_edges(terminal, monkeypatch, legacy):
+    down = 1 << 21
+    monkeypatch.setattr(_picker, "_WHEEL_DOWN", 0 if legacy else down)
+    monkeypatch.setattr(_picker.sys, "platform", "darwin")
+    up_event = (0, 0, 0, 0, curses.BUTTON4_PRESSED)
+    down_event = curses.error() if legacy else (0, 0, 0, 0, down)
+    events = [up_event] + [down_event] * 4 + [up_event] * 3
+    monkeypatch.setattr(curses, "getmouse", Mock(side_effect=events))
+    terminal.getmaxyx.return_value = (4, 80)
+    terminal.getch.side_effect = [curses.KEY_MOUSE] * len(events) + [27]
+    rows = [Row("one"), Row("two"), Row("Tools", header=True), Row("  three")]
+    change, save = Mock(), Mock()
+    assert not pick(terminal, lambda: rows, change, save)
+    active = [
+        (y, text.split()[1])
+        for (y, _, text, _), _ in terminal.addstr.call_args_list
+        if text.startswith(">")
+    ]
+    assert active == [
+        (0, "one"),
+        (0, "one"),
+        (0, "two"),
+        (1, "Tools"),
+        (2, "three"),
+        (2, "three"),
+        (2, "Tools"),
+        (1, "two"),
+        (0, "one"),
+    ]
+    change.assert_not_called()
+    save.assert_not_called()
+
+
+def test_mouse_wheel_moves_between_search_matches(terminal, monkeypatch):
+    monkeypatch.setattr(_picker, "_WHEEL_DOWN", 1 << 21)
+    events = [(0, 0, 0, 0, button) for button in (1 << 21, curses.BUTTON4_PRESSED)]
+    monkeypatch.setattr(curses, "getmouse", Mock(side_effect=events))
+    terminal.getch.side_effect = [ord("/"), ord("q")]
+    terminal.get_wch.side_effect = ["m", curses.KEY_MOUSE, curses.KEY_MOUSE, "\x1b"]
+    rows = [Row("match1"), Row("other"), Row("match2")]
+    assert not pick(terminal, lambda: rows, Mock(), Mock())
+    active = [
+        args[2].split()[1]
+        for args, _ in terminal.addstr.call_args_list
+        if args[2].startswith(">")
+    ]
+    assert active[-4:] == ["match1", "match2", "match1", "match1"]
+
+
 def test_mouse_ignores_non_rows_and_other_buttons(terminal, monkeypatch):
+    monkeypatch.setattr(_picker, "_WHEEL_DOWN", 1 << 21)
     rows = [Row("Tools", header=True), Row("Git", header=True)]
     terminal.getmaxyx.return_value = (6, 80)
     events = [

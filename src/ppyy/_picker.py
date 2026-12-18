@@ -1,6 +1,7 @@
 """Single-screen review of the current dependency plan."""
 
 import curses
+import sys
 import unicodedata
 from bisect import bisect_left, bisect_right
 from contextlib import suppress
@@ -158,18 +159,26 @@ def _draw(
     return top, count, positions
 
 
-def _clicked_row(top: int, page: int, positions: List[int]) -> Optional[int]:
+_WHEEL_DOWN = getattr(curses, "BUTTON5_PRESSED", 0)
+
+
+def _mouse(top: int, page: int, positions: List[int]) -> Tuple[Optional[int], int]:
+    """Return the clicked row and signed wheel movement."""
     try:
         _, _, y, _, buttons = curses.getmouse()
     except curses.error:
-        return None
-    if not buttons & curses.BUTTON1_PRESSED or not 0 <= y < page:
-        return None
-    line = top + y
-    index = bisect_left(positions, line)
-    if index < len(positions) and positions[index] == line:
-        return index
-    return None
+        # Apple's four-button ncurses emits KEY_MOUSE without data for wheel down.
+        return None, int(sys.platform == "darwin" and not _WHEEL_DOWN)
+    if buttons & curses.BUTTON4_PRESSED:
+        return None, -1
+    if buttons & _WHEEL_DOWN:
+        return None, 1
+    if buttons & curses.BUTTON1_PRESSED and 0 <= y < page:
+        line = top + y
+        index = bisect_left(positions, line)
+        if index < len(positions) and positions[index] == line:
+            return index, 0
+    return None, 0
 
 
 def _score(word: str, name: str) -> Tuple[int, List[int]]:
@@ -248,10 +257,12 @@ def _search(
         )
         key = screen.get_wch()
         if key == curses.KEY_MOUSE:
-            clicked = _clicked_row(top, page, positions)
+            clicked, scroll = _mouse(top, page, positions)
             if clicked is not None:
                 return clicked, top
-            continue
+            if not scroll:
+                continue
+            key = curses.KEY_DOWN if scroll > 0 else curses.KEY_UP
         if key == "\x1b" or (key == "\t" and matches):
             return cursor, top
         if (
@@ -310,7 +321,7 @@ def pick(
         return False
     colors = _colors()
     with suppress(curses.error):
-        curses.mousemask(curses.BUTTON1_PRESSED)
+        curses.mousemask(curses.BUTTON1_PRESSED | curses.BUTTON4_PRESSED | _WHEEL_DOWN)
     cursor = next((i for i, row in enumerate(plan) if row.options), 0)
     top = 0
     saved = False
@@ -364,9 +375,12 @@ def pick(
             save()
             saved = True
         elif key == curses.KEY_MOUSE:
-            clicked = _clicked_row(top, page, positions)
+            clicked, scroll = _mouse(top, page, positions)
             if clicked is not None:
                 cursor = clicked
+            elif 0 <= cursor + scroll < len(rows):
+                top += positions[cursor + scroll] - positions[cursor]
+                cursor += scroll
         elif key == ord("/"):
             cursor, top = _search(screen, rows, cursor, top, update, colors)
         elif key == curses.KEY_DOWN:
