@@ -142,15 +142,18 @@ def _draw(
         else:
             screen.addstr(height - 1, 0, (prompt or hints)[: width - 1], curses.A_BOLD)
     if saved and width > 1:
-        style = curses.A_BOLD | curses.A_REVERSE | colors.enabled
-        size = min(17, width - 1)
-        x = (width - size) // 2
         y = height // 2
-        message = "✓ Saved" if size >= 9 else "Saved"
-        if height >= 5:
-            screen.addstr(y - 1, x, " " * size, style)
-            screen.addstr(y + 1, x, " " * size, style)
-        screen.addstr(y, x, message[:size].center(size), style)
+        if height >= 5 and width >= 16:
+            x = (width - 15) // 2
+            screen.addstr(y - 1, x, " ╭───────────╮ ", curses.A_DIM)
+            screen.addstr(y, x,     " │  ✓ Saved  │ ", curses.A_DIM)
+            screen.addstr(y + 1, x, " ╰───────────╯ ", curses.A_DIM)
+            screen.chgat(y, x + 4, 1, curses.A_BOLD | colors.enabled)
+            screen.chgat(y, x + 6, 5, curses.A_BOLD)
+        else:
+            message = "Saved"[: width - 1]
+            x = (width - len(message)) // 2
+            screen.addstr(y, x, message, curses.A_BOLD | colors.enabled)
     screen.refresh()
     return top, count, positions
 

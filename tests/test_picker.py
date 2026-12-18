@@ -104,7 +104,7 @@ def test_save_without_executing(terminal, tmp_path):
     lines = [call[0][2] for call in terminal.addstr.call_args_list]
     assert "s Save" in lines[1]
     assert lines[3] == lines[1]
-    assert lines[-1].strip() == "✓ Saved"
+    assert "✓ Saved" in lines[-2]
 
 
 @pytest.mark.parametrize("height, width", [(3, 6), (10, 80)])
@@ -116,16 +116,17 @@ def test_saved_popup_centers_and_expires(terminal, monkeypatch, height, width):
     terminal.getch.side_effect = [ord("s"), -1, ord("q")]
     assert not pick(terminal, lambda: [Row("task")], Mock(), Mock())
     assert terminal.timeout.call_args_list == [call(900), call(-1)]
-    style = curses.A_BOLD | curses.A_REVERSE | (2 << 8)
+    style = curses.A_BOLD | (2 << 8)
     draws = terminal.addstr.call_args_list
     if width == 6:
         assert draws[4:-2] == [call(1, 0, "Saved", style)]
     else:
         assert draws[4:-2] == [
-            call(4, 31, " " * 17, style),
-            call(6, 31, " " * 17, style),
-            call(5, 31, "     ✓ Saved     ", style),
+            call(4, 32, " ╭───────────╮ ", curses.A_DIM),
+            call(5, 32, " │  ✓ Saved  │ ", curses.A_DIM),
+            call(6, 32, " ╰───────────╯ ", curses.A_DIM),
         ]
+        terminal.chgat.assert_has_calls([call(5, 36, 1, style), call(5, 38, 5, curses.A_BOLD)])
     assert draws[-2:] == draws[:2]
 
 
