@@ -152,6 +152,7 @@ def _draw(
         else:
             screen.addstr(height - 1, 0, (prompt or hints)[: width - 1], curses.A_BOLD)
     if saved and width > 1:
+        cursor_position = screen.getyx()
         y = height // 2
         if height >= 5 and width >= 16:
             x = (width - 15) // 2
@@ -164,6 +165,7 @@ def _draw(
             message = "Saved"[: width - 1]
             x = (width - len(message)) // 2
             screen.addstr(y, x, message, curses.A_BOLD | colors.enabled)
+        screen.move(*cursor_position)
     screen.refresh()
     return top, count, positions
 

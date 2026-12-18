@@ -20,6 +20,7 @@ def terminal(tmp_path, monkeypatch):
     monkeypatch.setattr("sys.stdout.isatty", lambda: True)
     screen = Mock()
     screen.getmaxyx.return_value = (10, 80)
+    screen.getyx.return_value = (9, 0)
     monkeypatch.setattr(curses, "wrapper", lambda fn, *args: fn(screen, *args))
     return screen
 
@@ -114,8 +115,10 @@ def test_saved_popup_centers_and_expires(terminal, monkeypatch, height, width):
     monkeypatch.setattr(curses, "init_pair", Mock())
     monkeypatch.setattr(curses, "color_pair", lambda n: n << 8)
     terminal.getmaxyx.return_value = (height, width)
+    terminal.getyx.return_value = (height - 1, width - 1)
     terminal.getch.side_effect = [ord("s"), -1, ord("q")]
     assert not pick(terminal, lambda: [Row("task")], Mock(), Mock())
+    terminal.move.assert_called_once_with(height - 1, width - 1)
     assert terminal.timeout.call_args_list == [call(900), call(-1)]
     style = curses.A_BOLD | (2 << 8)
     draws = terminal.addstr.call_args_list
