@@ -8,7 +8,9 @@ import pytest
 import ppyy
 from ppyy import execute_interactively
 from ppyy import _picker
-from ppyy._picker import Row, _matches, pick
+from ppyy._picker import Row, pick
+from ppyy._picker_search import _matches
+from ppyy._picker_view import _layout
 
 
 @pytest.fixture
@@ -149,6 +151,42 @@ def test_all_done(terminal):
     terminal.getch.side_effect = [10]
     execute_interactively()
     assert terminal.addstr.call_args_list[0][0][2] == "> done  ✓"
+
+
+def test_picker_refresh_maps_visible_selection_back_to_plan():
+    done = Row("done", status="✓")
+    task = Row("task", ("skip", "run"))
+    review = Mock(side_effect=[[done, task], [done, Row("task", task.options, 1)]])
+    change, save = Mock(), Mock()
+    picker = _picker._Picker(review, change, save)
+
+    picker.toggle_completed()
+    assert picker.rows == [task]
+    assert picker.cursor == 0
+    picker.select(1)
+    change.assert_called_once_with(1, 1)
+    save.assert_called_once_with()
+    assert picker.rows[0].selected == 1
+    picker.toggle_completed()
+    assert picker.cursor == 1
+    assert picker.rows == picker.plan
+
+
+@pytest.mark.parametrize("width, action_column", [(29, 9), (30, 15)])
+def test_layout_accounts_for_section_gaps_and_status_width(width, action_column):
+    rows = [
+        Row("Tools", header=True),
+        Row("  pip", ("skip", "run")),
+        Row("Git", header=True),
+        Row("  cfg", ("ignore", "link")),
+    ]
+    layout = _layout(rows, cursor=2, top=0, height=4, width=width, center=True)
+    assert layout.positions == [0, 1, 3, 4]
+    assert layout.page == 3
+    assert layout.top == 2
+    assert layout.status_column == 9
+    assert layout.action_column == action_column
+    assert layout.option_widths == {0: 8}
 
 
 def test_toggle_completed_preserves_selection_and_edit_target(terminal):
@@ -1197,6 +1235,7 @@ def test_search_close_keeps_highlight_and_scroll_after_backspace(terminal, close
     terminal.get_wch.side_effect = [
         curses.KEY_RESIZE,
         *"sqlx",
+        "\t",
         curses.KEY_DOWN,
         curses.KEY_BACKSPACE,
         close,
