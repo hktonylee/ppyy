@@ -849,6 +849,44 @@ def test_search_jumps_to_nested_item_without_running(terminal):
     assert lines[-2].split()[:2] == [">", "hyperfine"]
 
 
+def test_search_switches_actions_and_keeps_match(terminal):
+    selected = [0, 0, 0]
+
+    def review():
+        return [
+            Row("done", status="✓"),
+            Row("match one"),
+            Row("match two", ("skip", "brew", "cargo"), selected[2]),
+        ]
+
+    terminal.getch.side_effect = [ord("."), ord("/"), ord("q")]
+    terminal.get_wch.side_effect = [
+        *"match", curses.KEY_RIGHT, "\n", curses.KEY_LEFT, curses.KEY_RIGHT,
+        "x", curses.KEY_LEFT, "\x1b",
+    ]
+    change = Mock(side_effect=selected.__setitem__)
+    save = Mock()
+    assert not pick(terminal, review, change, save)
+    assert [args for args, _ in change.call_args_list] == [(2, 2), (2, 0)]
+    assert save.call_count == 2
+    lines = [args[2] for args, _ in terminal.addstr.call_args_list]
+    assert sum(line.startswith("/match   2/2") for line in lines) == 3
+    assert any(line.startswith("> match two") and "[cargo]" in line for line in lines)
+    assert "[skip]" in lines[-2]
+
+
+def test_search_refreshes_when_action_removes_match(terminal):
+    review = Mock(
+        side_effect=[[Row("first"), Row("task", ("skip", "run"))], [Row("first")]]
+    )
+    terminal.getch.side_effect = [ord("/"), ord("q")]
+    terminal.get_wch.side_effect = ["t", "a", curses.KEY_RIGHT, "\b", "\b", "\x1b"]
+    assert not pick(terminal, review, Mock(), Mock())
+    lines = [args[2] for args, _ in terminal.addstr.call_args_list]
+    assert any(line.startswith("/ta   No match") for line in lines)
+    assert lines[-2].startswith("> first")
+
+
 def test_search_ranking_and_wraparound(terminal):
     rows = [Row(name) for name in ("forked", "lfd", "fdtool", "fd")]
     terminal.getch.side_effect = [ord("/"), ord("q")]

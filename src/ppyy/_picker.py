@@ -134,7 +134,11 @@ def _matches(rows: List[Row], query: str) -> List[int]:
 
 
 def _search(
-    screen: "curses.window", rows: List[Row], cursor: int, top: int
+    screen: "curses.window",
+    rows: List[Row],
+    cursor: int,
+    top: int,
+    update: Callable[[int, int], int],
 ) -> Tuple[int, int]:
     origin = cursor
     query = ""
@@ -143,9 +147,9 @@ def _search(
     while True:
         status = f"{index + 1}/{len(matches)}" if matches else "No match"
         prompt = (
-            f"/{query}   {status}   Enter/↓ Next   ↑ Prev   Tab Jump   Esc Close"
+            f"/{query}   {status}   Enter/↓ Next   ↑ Prev   ←→ Set   Tab Jump   Esc Close"
             if query.strip()
-            else "/   Search names and sections   Esc Close"
+            else "/   Search names and sections   ←→ Set   Esc Close"
         )
         top, page, positions = _draw(
             screen,
@@ -172,15 +176,23 @@ def _search(
             cursor = matches[index]
             continue
         previous = query
-        if key in ("\b", "\x7f", curses.KEY_BACKSPACE):
+        if (
+            key in (curses.KEY_LEFT, curses.KEY_RIGHT)
+            and matches
+            and rows[cursor].options
+        ):
+            cursor = update(cursor, int(key))
+            origin = min(origin, len(rows) - 1)
+        elif key in ("\b", "\x7f", curses.KEY_BACKSPACE):
             query = query[:-1]
         elif isinstance(key, str) and key.isprintable():
             query += key
-        if query != previous:
-            matches = _matches(rows, query) if query.strip() else [origin]
-            index = 0
-            if matches:
-                cursor = matches[0]
+        else:
+            continue
+        matches = _matches(rows, query) if query.strip() else [origin]
+        index = matches.index(cursor) if query == previous and cursor in matches else 0
+        if matches:
+            cursor = matches[index]
 
 
 def _pending_indices(rows: List[Row]) -> List[int]:
@@ -206,7 +218,8 @@ def pick(
     change: Callable[[int, int], None],
     save: Callable[[], None],
 ) -> bool:
-    rows = plan = review()
+    plan = review()
+    rows = plan.copy()
     if not plan:
         return False
     with suppress(curses.error):
@@ -217,6 +230,28 @@ def pick(
     error = ""
     hide_completed = False
     indices = list(range(len(plan)))
+
+    def update(cursor: int, key: int) -> int:
+        nonlocal plan, indices, hide_completed
+        target = indices[cursor] if indices else 0
+        if key == ord("."):
+            hide_completed = not hide_completed
+        else:
+            row = rows[cursor]
+            delta = 1 if key == curses.KEY_RIGHT else -1
+            selection = (
+                int(delta > 0)
+                if row.header
+                else (row.selected + delta) % len(row.options)
+            )
+            change(target, selection)
+            plan = review()
+            save()
+        indices = _pending_indices(plan) if hide_completed else list(range(len(plan)))
+        # Keep search and normal navigation on the same visible rows.
+        rows[:] = [plan[i] for i in indices] or [Row("All tasks completed", status="")]
+        return min(bisect_left(indices, target), len(rows) - 1)
+
     while True:
         top, page, positions = _draw(
             screen, rows, cursor, top, saved, error, hide_completed=hide_completed
@@ -241,7 +276,7 @@ def pick(
             if clicked is not None:
                 cursor = clicked
         elif key == ord("/"):
-            cursor, top = _search(screen, rows, cursor, top)
+            cursor, top = _search(screen, rows, cursor, top, update)
         elif key == curses.KEY_DOWN:
             cursor = min(cursor + 1, len(rows) - 1)
         elif key == curses.KEY_UP:
@@ -257,20 +292,4 @@ def pick(
         elif key == ord(".") or (
             key in (curses.KEY_LEFT, curses.KEY_RIGHT) and rows[cursor].options
         ):
-            target = indices[cursor] if indices else 0
-            if key == ord("."):
-                hide_completed = not hide_completed
-            else:
-                row = rows[cursor]
-                delta = 1 if key == curses.KEY_RIGHT else -1
-                selection = (
-                    int(delta > 0)
-                    if row.header
-                    else (row.selected + delta) % len(row.options)
-                )
-                change(target, selection)
-                plan = review()
-                save()
-            indices = _pending_indices(plan) if hide_completed else list(range(len(plan)))
-            rows = [plan[i] for i in indices] or [Row("All tasks completed", status="")]
-            cursor = min(bisect_left(indices, target), len(rows) - 1)
+            cursor = update(cursor, key)
