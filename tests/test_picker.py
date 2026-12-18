@@ -168,7 +168,10 @@ def test_toggle_all_completed(terminal):
     assert "ready" in lines[-2]
 
 
-def test_highlight_ends_at_status_on_every_row(terminal):
+def test_highlight_excludes_status_on_every_row(terminal, monkeypatch):
+    monkeypatch.setattr(curses, "pair_content", lambda n: (7, 0))
+    monkeypatch.setattr(curses, "init_pair", Mock())
+    monkeypatch.setattr(curses, "color_pair", lambda n: n << 8)
     rows = [
         Row("Basic", ("off", "on"), header=True),
         Row("  tree", status="✓"),
@@ -180,9 +183,14 @@ def test_highlight_ends_at_status_on_every_row(terminal):
 
     draws = [call[0] for call in terminal.addstr.call_args_list]
     assert all(not style & curses.A_REVERSE for _, _, _, style in draws)
-    end = draws[1][2].index("✓") + 1
-    assert end == draws[3][2].index("?") + 1
-    assert [call[0] for call in terminal.chgat.call_args_list] == [
+    end = draws[1][2].index("✓")
+    assert end == draws[3][2].index("?")
+    changes = [args for args, _ in terminal.chgat.call_args_list]
+    assert [args for args in changes if args[1] == end] == [
+        (1, end, 1, 2 << 8),
+        (3, end, 1, 3 << 8),
+    ] * 4
+    assert [args for args in changes if args[1] == 0] == [
         (0, 0, end, curses.A_BOLD | curses.A_REVERSE),
         (1, 0, end, curses.A_REVERSE),
         (2, 0, end, curses.A_REVERSE),
@@ -982,7 +990,7 @@ def test_search_preserves_picker_colors(terminal, monkeypatch):
     assert heading[0][3] == menu[0][3] == curses.A_BOLD
     draws = [args for args, _ in terminal.chgat.call_args_list]
     for expected in [
-        (0, 0, 15, curses.A_BOLD | curses.A_REVERSE),
+        (0, 0, 14, curses.A_BOLD | curses.A_REVERSE),
         (0, 20, 5, 768),
         (1, 14, 1, 512),
         (2, 14, 1, 768),

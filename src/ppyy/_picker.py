@@ -68,7 +68,6 @@ def _draw(
     top = max(0, current - count + 1, min(top, current, len(rows) + gaps - count))
     status_column = min(max(len(row.label) + 4 for row in rows), width // 2)
     show_status = width >= 30
-    highlight_width = status_column + 1 if show_status else status_column
     column = status_column + 6 if show_status else status_column
     # Reserve both brackets even on unselected options. Trailing options
     # have no following column to push right.
@@ -99,13 +98,13 @@ def _draw(
                 choices = f"< [{row.options[row.selected]}] >"
             line = line[:column].ljust(column) + choices
         screen.addstr(y, 0, line[: max(0, width - 1)], style)
-        if active and highlight_width:
+        if active and status_column:
             style |= curses.A_REVERSE
-            screen.chgat(y, 0, highlight_width, style)
+            screen.chgat(y, 0, status_column, style)
         if show_status and not row.header and row.status:
             color = colors.enabled if row.status == "✓" else colors.unknown
             if color:
-                screen.chgat(y, status_column, 1, style | color)
+                screen.chgat(y, status_column, 1, color)
         if row.options and colors.enabled:
             selected = row.options[row.selected]
             start = column + choices.index(f"[{selected}]")
