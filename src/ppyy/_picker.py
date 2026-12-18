@@ -22,7 +22,6 @@ class Row:
 @dataclass(frozen=True)
 class _Colors:
     match: int = curses.A_UNDERLINE
-    section: int = 0
     enabled: int = 0
     unknown: int = 0
 
@@ -31,10 +30,10 @@ def _colors() -> _Colors:
     try:
         _, background = curses.pair_content(0)
         for pair, foreground in enumerate(
-            (curses.COLOR_CYAN, curses.COLOR_BLUE, curses.COLOR_GREEN, curses.COLOR_YELLOW), 1
+            (curses.COLOR_CYAN, curses.COLOR_GREEN, curses.COLOR_YELLOW), 1
         ):
             curses.init_pair(pair, foreground, background)
-        return _Colors(*(curses.color_pair(i) for i in range(1, 5)))
+        return _Colors(*(curses.color_pair(i) for i in range(1, 4)))
     except (curses.error, ValueError):
         return _Colors()
 
@@ -83,7 +82,7 @@ def _draw(
         if not 0 <= y < count:
             continue
         active = position == current
-        style = (curses.A_BOLD | colors.section) if row.header else curses.A_NORMAL
+        style = curses.A_BOLD if row.header else curses.A_NORMAL
         prefix = "> " if active else "  "
         line = prefix + row.label
         if show_status and not row.header:

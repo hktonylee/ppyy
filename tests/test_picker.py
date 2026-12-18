@@ -118,7 +118,7 @@ def test_saved_at_right_edge_in_green(terminal, monkeypatch, width):
     footer = terminal.addstr.call_args[0][2]
     assert len(footer) == width - 1
     assert footer.endswith("Saved")
-    terminal.chgat.assert_called_with(3, width - 6, 5, curses.A_BOLD | (3 << 8))
+    terminal.chgat.assert_called_with(3, width - 6, 5, curses.A_BOLD | (2 << 8))
 
 
 def test_all_done(terminal):
@@ -977,14 +977,16 @@ def test_search_preserves_picker_colors(terminal, monkeypatch):
     terminal.getch.side_effect = [ord("/"), ord("q")]
     terminal.get_wch.side_effect = ["t", "\x1b"]
     assert not pick(terminal, lambda: rows, Mock(), Mock())
-    assert pair.call_count == 4
+    assert pair.call_count == 3
+    heading, _, _, menu = terminal.addstr.call_args_list[:4]
+    assert heading[0][3] == menu[0][3] == curses.A_BOLD
     draws = [args for args, _ in terminal.chgat.call_args_list]
     for expected in [
-        (0, 0, 15, curses.A_BOLD | curses.A_REVERSE | 512),
-        (0, 20, 5, 1024),
-        (1, 14, 1, 768),
-        (2, 14, 1, 1024),
-        (2, 27, 7, 768),
+        (0, 0, 15, curses.A_BOLD | curses.A_REVERSE),
+        (0, 20, 5, 768),
+        (1, 14, 1, 512),
+        (2, 14, 1, 768),
+        (2, 27, 7, 512),
     ]:
         assert draws.count(expected) == 4
     assert (0, 2, 1, curses.A_BOLD | curses.A_REVERSE | 256) in draws
