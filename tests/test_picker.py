@@ -1,7 +1,7 @@
 import curses
 import json
 import os
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -103,22 +103,37 @@ def test_save_without_executing(terminal, tmp_path):
     }
     lines = [call[0][2] for call in terminal.addstr.call_args_list]
     assert "s Save" in lines[1]
-    assert lines[3].startswith("Enter Run  s Save")
-    assert lines[3].endswith("  Saved")
+    assert lines[3] == lines[1]
+    assert lines[-1].strip() == "✓ Saved"
 
 
-@pytest.mark.parametrize("width", [6, 40, 100])
-def test_saved_at_right_edge_in_green(terminal, monkeypatch, width):
+@pytest.mark.parametrize("height, width", [(3, 6), (10, 80)])
+def test_saved_popup_centers_and_expires(terminal, monkeypatch, height, width):
     monkeypatch.setattr(curses, "pair_content", lambda n: (7, 0))
     monkeypatch.setattr(curses, "init_pair", Mock())
     monkeypatch.setattr(curses, "color_pair", lambda n: n << 8)
-    terminal.getmaxyx.return_value = (4, width)
-    terminal.getch.side_effect = [ord("s"), ord("q")]
+    terminal.getmaxyx.return_value = (height, width)
+    terminal.getch.side_effect = [ord("s"), -1, ord("q")]
     assert not pick(terminal, lambda: [Row("task")], Mock(), Mock())
-    footer = terminal.addstr.call_args[0][2]
-    assert len(footer) == width - 1
-    assert footer.endswith("Saved")
-    terminal.chgat.assert_called_with(3, width - 6, 5, curses.A_BOLD | (2 << 8))
+    assert terminal.timeout.call_args_list == [call(900), call(-1)]
+    style = curses.A_BOLD | curses.A_REVERSE | (2 << 8)
+    draws = terminal.addstr.call_args_list
+    if width == 6:
+        assert draws[4:-2] == [call(1, 0, "Saved", style)]
+    else:
+        assert draws[4:-2] == [
+            call(4, 31, " " * 17, style),
+            call(6, 31, " " * 17, style),
+            call(5, 31, "     ✓ Saved     ", style),
+        ]
+    assert draws[-2:] == draws[:2]
+
+
+def test_saved_popup_passes_through_next_key(terminal):
+    terminal.getch.side_effect = [ord("s"), curses.KEY_RIGHT, ord("q")]
+    change = Mock()
+    assert not pick(terminal, lambda: [Row("task", ("skip", "run"))], change, Mock())
+    change.assert_called_once_with(0, 1)
 
 
 def test_all_done(terminal):
@@ -721,7 +736,7 @@ def test_declarative_dependencies_are_editable_and_saved(terminal, tmp_path):
     ]
     execute_interactively(state_path=state)
     assert not calls
-    lines = [call[0][2] for call in terminal.addstr.call_args_list[-5:]]
+    lines = [args[2] for args, _ in terminal.addstr.call_args_list if args[1] == 0][-5:]
     assert "manager" in lines[1] and "[skip]" in lines[1]
     assert "app" in lines[3] and "[install]" in lines[3]
     assert ppyy._decisions.load(state) == {

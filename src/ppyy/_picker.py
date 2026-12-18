@@ -139,15 +139,18 @@ def _draw(
             field = query[start:]
             screen.addstr(height - 1, 0, prefix + field, curses.A_BOLD)
             screen.chgat(height - 1, len(prefix), size, curses.A_REVERSE)
-        elif saved and not prompt and width > 1:
-            message = "Saved"[: width - 1]
-            start = width - 1 - len(message)
-            if len(hints) + 2 > start:
-                hints = hints[:start].rpartition("  ")[0]
-            screen.addstr(height - 1, 0, hints.ljust(start) + message, curses.A_BOLD)
-            screen.chgat(height - 1, start, len(message), curses.A_BOLD | colors.enabled)
         else:
             screen.addstr(height - 1, 0, (prompt or hints)[: width - 1], curses.A_BOLD)
+    if saved and width > 1:
+        style = curses.A_BOLD | curses.A_REVERSE | colors.enabled
+        size = min(17, width - 1)
+        x = (width - size) // 2
+        y = height // 2
+        message = "✓ Saved" if size >= 9 else "Saved"
+        if height >= 5:
+            screen.addstr(y - 1, x, " " * size, style)
+            screen.addstr(y + 1, x, " " * size, style)
+        screen.addstr(y, x, message[:size].center(size), style)
     screen.refresh()
     return top, count, positions
 
@@ -337,7 +340,12 @@ def pick(
         top, page, positions = _draw(
             screen, rows, cursor, top, saved, error, colors=colors, hide_completed=hide_completed
         )
+        if saved:
+            screen.timeout(900)
         key = screen.getch()
+        if saved:
+            screen.timeout(-1)
+            saved = False
         error = ""
         if key in (10, 13, curses.KEY_ENTER):
             for index, row in enumerate(rows):
@@ -349,9 +357,9 @@ def pick(
             continue
         if key in (ord("q"), 27):
             return False
-        saved = key == ord("s")
-        if saved:
+        if key == ord("s"):
             save()
+            saved = True
         elif key == curses.KEY_MOUSE:
             clicked = _clicked_row(top, page, positions)
             if clicked is not None:
