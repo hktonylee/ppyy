@@ -25,6 +25,8 @@ class _Colors:
     match: int = curses.A_UNDERLINE
     enabled: int = 0
     unknown: int = 0
+    selected: int = curses.A_REVERSE
+    selected_match: int = 0
 
 
 def _colors() -> _Colors:
@@ -34,7 +36,13 @@ def _colors() -> _Colors:
             (curses.COLOR_CYAN, curses.COLOR_GREEN, curses.COLOR_YELLOW), 1
         ):
             curses.init_pair(pair, foreground, background)
-        return _Colors(*(curses.color_pair(i) for i in range(1, 4)))
+        pairs = [curses.color_pair(i) for i in range(1, 4)]
+        if getattr(curses, "COLORS", 0) >= 256:
+            gray = 238  # #444444 in the xterm palette
+            curses.init_pair(4, curses.COLOR_WHITE, gray)
+            curses.init_pair(5, curses.COLOR_CYAN, gray)
+            pairs.extend((curses.color_pair(4), curses.color_pair(5)))
+        return _Colors(*pairs)
     except (curses.error, ValueError):
         return _Colors()
 
@@ -100,7 +108,7 @@ def _draw(
             line = line[:column].ljust(column) + choices
         screen.addstr(y, 0, line[: max(0, width - 1)], style)
         if active and status_column:
-            style |= curses.A_REVERSE
+            style |= colors.selected
             screen.chgat(y, 0, status_column, style)
         if show_status and not row.header and row.status:
             color = colors.enabled if row.status == "✓" else colors.unknown
@@ -116,7 +124,8 @@ def _draw(
             for offset in highlights.get(i, ()):
                 x = len(prefix) + offset
                 if x < min(status_column, width - 1):
-                    match = (style & ~curses.A_COLOR) | curses.A_BOLD | colors.match
+                    color = colors.selected_match if active and colors.selected_match else colors.match
+                    match = (style & ~curses.A_COLOR) | curses.A_BOLD | color
                     screen.chgat(y, x, 1, match)
     if height > 1:
         toggle = "Show" if hide_completed else "Hide"

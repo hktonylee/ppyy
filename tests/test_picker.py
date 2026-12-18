@@ -1042,6 +1042,23 @@ def test_search_colors_fuzzy_letters_until_exit(terminal, monkeypatch):
     assert draws[-1][-1] == curses.A_REVERSE
 
 
+def test_dark_selection_keeps_search_and_status_colors(terminal, monkeypatch):
+    monkeypatch.setattr(curses, "COLORS", 256, raising=False)
+    monkeypatch.setattr(curses, "pair_content", lambda n: (7, 0))
+    pair = Mock()
+    monkeypatch.setattr(curses, "init_pair", pair)
+    monkeypatch.setattr(curses, "color_pair", lambda n: n << 8)
+    terminal.getch.side_effect = [ord("/"), ord("q")]
+    terminal.get_wch.side_effect = ["u", "\x1b"]
+    assert not pick(terminal, lambda: [Row("uv", status="✓")], Mock(), Mock())
+    pair.assert_any_call(4, curses.COLOR_WHITE, 238)
+    pair.assert_any_call(5, curses.COLOR_CYAN, 238)
+    draws = [args for args, _ in terminal.chgat.call_args_list]
+    assert draws.count((0, 0, 6, 4 << 8)) == 4
+    assert draws.count((0, 6, 1, 2 << 8)) == 4
+    assert (0, 2, 1, curses.A_BOLD | (5 << 8)) in draws
+
+
 def test_search_preserves_picker_colors(terminal, monkeypatch):
     monkeypatch.setattr(curses, "pair_content", lambda n: (7, 0))
     pair = Mock()
