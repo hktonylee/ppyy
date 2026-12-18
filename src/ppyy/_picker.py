@@ -24,6 +24,8 @@ def _draw(
     top: int,
     saved: bool,
     prompt: str = "",
+    *,
+    center: bool = False,
 ) -> Tuple[int, int, List[int]]:
     height, width = screen.getmaxyx()
     screen.erase()
@@ -36,6 +38,8 @@ def _draw(
             gaps += 1
         positions.append(i + gaps)
     current = positions[cursor]
+    if center:
+        top = current - count // 2
     top = max(0, current - count + 1, min(top, current, len(rows) + gaps - count))
     status_column = min(max(len(row.label) + 4 for row in rows), width // 2)
     show_status = width >= 30
@@ -137,11 +141,19 @@ def _search(
     while True:
         status = f"{index + 1}/{len(matches)}" if matches else "No match"
         prompt = (
-            f"/{query}   {status}   ↑↓ Match   Enter Jump   Esc Cancel"
+            f"/{query}   {status}   Enter/↓ Next   ↑ Prev   Tab Jump   Esc Cancel"
             if query.strip()
             else "/   Search names and sections   Esc Cancel"
         )
-        top, page, positions = _draw(screen, rows, cursor, top, False, prompt)
+        top, page, positions = _draw(
+            screen,
+            rows,
+            cursor,
+            top,
+            False,
+            prompt,
+            center=bool(query.strip() and matches),
+        )
         key = screen.get_wch()
         if key == curses.KEY_MOUSE:
             clicked = _clicked_row(top, page, positions)
@@ -150,10 +162,13 @@ def _search(
             continue
         if key == "\x1b":
             return origin
-        if key in ("\n", "\r", curses.KEY_ENTER) and matches:
+        if key == "\t" and matches:
             return cursor, top
-        if key in (curses.KEY_UP, curses.KEY_DOWN) and matches:
-            index = (index + (1 if key == curses.KEY_DOWN else -1)) % len(matches)
+        if (
+            key in (curses.KEY_UP, curses.KEY_DOWN, "\n", "\r", curses.KEY_ENTER)
+            and matches
+        ):
+            index = (index + (-1 if key == curses.KEY_UP else 1)) % len(matches)
             cursor = matches[index]
             continue
         previous = query

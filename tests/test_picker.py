@@ -803,7 +803,7 @@ def test_search_jumps_to_nested_item_without_running(terminal):
     ]
     terminal.getmaxyx.return_value = (3, 80)
     terminal.getch.side_effect = [ord("/"), curses.KEY_RIGHT, ord("q")]
-    terminal.get_wch.side_effect = list("HPF  ext bas\n")
+    terminal.get_wch.side_effect = list("HPF  ext bas\n\t")
     change = Mock()
     assert not pick(terminal, lambda: rows, change, Mock())
     change.assert_called_once_with(3, 1)
@@ -815,7 +815,7 @@ def test_search_jumps_to_nested_item_without_running(terminal):
 def test_search_ranking_and_wraparound(terminal):
     rows = [Row(name) for name in ("forked", "lfd", "fdtool", "fd")]
     terminal.getch.side_effect = [ord("/"), ord("q")]
-    terminal.get_wch.side_effect = [*list("fd"), curses.KEY_UP, curses.KEY_DOWN, "\r"]
+    terminal.get_wch.side_effect = [*list("fd"), curses.KEY_UP, curses.KEY_DOWN, "\t"]
     assert not pick(terminal, lambda: rows, Mock(), Mock())
     active = [
         call[0][2].split()[1]
@@ -823,6 +823,23 @@ def test_search_ranking_and_wraparound(terminal):
         if call[0][2].startswith(">")
     ]
     assert active[-4:] == ["fd", "forked", "fd", "fd"]
+
+
+@pytest.mark.parametrize("enter", ["\n", "\r", curses.KEY_ENTER])
+def test_search_enter_centers_next_match_and_wraps(terminal, enter):
+    rows = [Row(str(i)) for i in range(20)]
+    rows[4] = Row("Tools", header=True)
+    rows[5] = Row("  match one")
+    rows[14] = Row("match two")
+    terminal.getch.side_effect = [ord("/"), ord("q")]
+    terminal.get_wch.side_effect = ["m", enter, enter, "\t"]
+    assert not pick(terminal, lambda: rows, Mock(), Mock())
+    active = [
+        (call[0][0], call[0][2].split()[2])
+        for call in terminal.addstr.call_args_list
+        if call[0][2].startswith(">") and "match" in call[0][2]
+    ]
+    assert active == [(4, "one"), (4, "two"), (4, "one"), (4, "one")]
 
 
 def test_search_no_match_backspace_and_cancel(terminal):
