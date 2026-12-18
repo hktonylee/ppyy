@@ -124,8 +124,6 @@ def _draw(
         hints = (
             f"Enter Run  s Save  q/Esc Quit  . {toggle} done  / Find  ↑↓ Move  ←→ Set  PgUp/PgDn"
         )
-        if saved:
-            hints = "Saved   " + hints
         if query is not None and width > 1:
             prefix = f"{prompt:<8}  Enter/↓ Next  ↑ Prev  ←→ Set  Tab Jump  Esc Close  "
             if len(prefix) + 12 >= width:
@@ -143,6 +141,13 @@ def _draw(
             field = query[start:]
             screen.addstr(height - 1, 0, prefix + field, curses.A_BOLD)
             screen.chgat(height - 1, len(prefix), size, curses.A_REVERSE)
+        elif saved and not prompt and width > 1:
+            message = "Saved"[: width - 1]
+            start = width - 1 - len(message)
+            if len(hints) + 2 > start:
+                hints = hints[:start].rpartition("  ")[0]
+            screen.addstr(height - 1, 0, hints.ljust(start) + message, curses.A_BOLD)
+            screen.chgat(height - 1, start, len(message), curses.A_BOLD | colors.enabled)
         else:
             screen.addstr(height - 1, 0, (prompt or hints)[: width - 1], curses.A_BOLD)
     screen.refresh()

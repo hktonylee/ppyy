@@ -103,7 +103,22 @@ def test_save_without_executing(terminal, tmp_path):
     }
     lines = [call[0][2] for call in terminal.addstr.call_args_list]
     assert "s Save" in lines[1]
-    assert lines[3].startswith("Saved")
+    assert lines[3].startswith("Enter Run  s Save")
+    assert lines[3].endswith("  Saved")
+
+
+@pytest.mark.parametrize("width", [6, 40, 100])
+def test_saved_at_right_edge_in_green(terminal, monkeypatch, width):
+    monkeypatch.setattr(curses, "pair_content", lambda n: (7, 0))
+    monkeypatch.setattr(curses, "init_pair", Mock())
+    monkeypatch.setattr(curses, "color_pair", lambda n: n << 8)
+    terminal.getmaxyx.return_value = (4, width)
+    terminal.getch.side_effect = [ord("s"), ord("q")]
+    assert not pick(terminal, lambda: [Row("task")], Mock(), Mock())
+    footer = terminal.addstr.call_args[0][2]
+    assert len(footer) == width - 1
+    assert footer.endswith("Saved")
+    terminal.chgat.assert_called_with(3, width - 6, 5, curses.A_BOLD | (3 << 8))
 
 
 def test_all_done(terminal):
