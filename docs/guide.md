@@ -134,11 +134,11 @@ pp.execute_interactively()
   Optional `mode=0o600` sets permissions when copying, replacing or appending.
   Omit it to preserve existing permissions and use the process umask for new files.
   The picker shows ✓ when the destination matches a source file. Missing files
-  offer copy actions. Different regular files offer conflict actions in the
-  same row. A task that needs the returned prerequisite only requires a file
-  to exist. A custom file or a valid symlink satisfies that prerequisite.
-  A conflicting regular file can be backed up as `.bak` before
-  linking. Existing files offer vimdiff, replace and append.
+  offer copy actions. For a single source, a conflicting file or symlink to a
+  file offers **skip**, **vimdiff**, and **replace** in the same row. Regular
+  files also offer **append**. Replacing a symlink writes a regular file at
+  the destination and preserves the linked file. A custom file or valid
+  symlink satisfies the returned prerequisite.
 - `pp.files.bind_mount(src, dst, fstab="/etc/fstab")` offers directory creation
   and a **bind** action. A matching source, destination and bind option earn ✓.
   Existing symlinks are skipped. Conflicting entries and nonempty destinations

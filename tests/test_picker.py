@@ -1542,14 +1542,20 @@ def test_file_conflicts_are_one_time_choices(terminal, tmp_path, choice):
 
 
 @pytest.mark.parametrize("removed", ["diff", "edit"])
+@pytest.mark.parametrize("symlink", [False, True])
 def test_vimdiff_conflict_opens_sample_and_target_once(
-    terminal, tmp_path, monkeypatch, removed
+    terminal, tmp_path, monkeypatch, removed, symlink
 ):
     ppyy.files.configure(root=tmp_path, home=tmp_path)
     source = tmp_path / "sample"
     target = tmp_path / "config"
     source.write_text("sample")
-    target.write_text("local")
+    if symlink:
+        linked = tmp_path / "linked"
+        linked.write_text("local")
+        target.symlink_to(linked)
+    else:
+        target.write_text("local")
     ppyy.files.copy_file("sample", "config", section="Files")
     state = tmp_path / "state.yaml"
     ppyy._decisions.save(state, {"Files / config": removed})

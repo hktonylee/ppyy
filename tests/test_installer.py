@@ -418,13 +418,34 @@ def test_copy_file(catalog):
     assert "diff" not in options
     target.unlink()
     target.symlink_to(source)
-    assert not options["done"]()
+    assert options["done"]()
     actions.clear()
     plan.copy_file(source, "dir/config", section="Config")
-    assert not actions["dir/config"]["done"]()
+    assert actions["dir/config"]["done"]()
     target.unlink()
     target.symlink_to("missing")
     assert plan.copy_file(source, "dir/config", section="Config") is None
+
+
+@pytest.mark.parametrize("mode, expected", [(None, 0o640), (0o600, 0o600)])
+def test_copy_replaces_link_without_changing_linked_file(catalog, mode, expected):
+    plan, actions, source = catalog
+    linked = source.parent / "linked"
+    linked.write_text("local")
+    linked.chmod(0o640)
+    target = source.parent / "config"
+    target.symlink_to(linked)
+    plan.copy_file(source, "config", section="Config", mode=mode)
+
+    options = actions["config"]
+    assert not options["done"]()
+    options["replace"]()
+    assert not target.is_symlink()
+    assert target.read_text() == "sample"
+    assert target.stat().st_mode & 0o777 == expected
+    assert linked.read_text() == "local"
+    assert linked.stat().st_mode & 0o777 == 0o640
+    assert options["done"]()
 
 
 def test_immediate_file_operations_keep_existing_imports():

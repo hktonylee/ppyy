@@ -2,8 +2,10 @@
 
 import os
 import subprocess
+import tempfile
 from functools import partial
 from pathlib import Path
+from stat import S_IMODE
 from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from .. import checks as _checks
@@ -397,20 +399,24 @@ def copy_file(
     """Offer copy actions and return a prerequisite for file existence."""
     path, sources = _sources(src, dst, choices, "copy")
     target = _home / path
-    if not target.is_file() and (target.exists() or target.is_symlink()):
+    linked = target.is_symlink()
+    if not target.is_file() and (target.exists() or linked):
         return None
+
+    def no_follow(path: str, flags: int) -> int:
+        return os.open(path, flags | os.O_NOFOLLOW)
 
     def write(source: Path, open_mode: str) -> None:
         if not ops.parent_ready(target):
             return
         data = source.read_bytes()
-        with target.open(open_mode) as output:
+        with open(target, open_mode, opener=no_follow) as output:
             if mode is not None:
                 os.fchmod(output.fileno(), mode)
             output.write(data)
 
     def matches() -> bool:
-        if not target.is_file() or target.is_symlink():
+        if not target.is_file() or (choices is not None and target.is_symlink()):
             return False
         contents = target.read_bytes()
         return any(source.read_bytes() == contents for source in sources.values())
@@ -420,6 +426,9 @@ def copy_file(
 
     def regular() -> bool:
         return target.is_file() and not target.is_symlink()
+
+    def comparable() -> bool:
+        return target.is_file() and target.is_symlink() == linked
 
     if missing():
         directory(path.parent, section=section)
@@ -443,12 +452,14 @@ def copy_file(
     if target.is_file():
         initial = prerequisite(str(path), target.is_file)
 
-    def conflict(action: str) -> Callable[[Action], Action]:
+    def conflict(
+        action: str, enabled: Callable[[], bool] = regular
+    ) -> Callable[[Action], Action]:
         return setup(
             str(path),
             section=section,
             action=action,
-            enabled=regular,
+            enabled=enabled,
             done_when=matches,
             once=True,
         )
@@ -465,13 +476,22 @@ def copy_file(
 
     source = sources["copy"]
 
-    @conflict("vimdiff")
+    @conflict("vimdiff", comparable)
     def vimdiff() -> None:
         run("vimdiff", source, target)
 
-    @conflict("replace")
+    @conflict("replace", comparable)
     def replace() -> None:
-        write(source, "wb")
+        if not linked:
+            write(source, "wb")
+            return
+        # Replace the link itself while keeping the linked file intact.
+        with tempfile.TemporaryDirectory(dir=target.parent) as directory:
+            replacement = Path(directory) / target.name
+            replacement.write_bytes(source.read_bytes())
+            permissions = mode if mode is not None else S_IMODE(target.stat().st_mode)
+            replacement.chmod(permissions)
+            replacement.replace(target)
 
     @conflict("append")
     def append() -> None:
